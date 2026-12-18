@@ -378,8 +378,10 @@ SERIAL  := -chardev stdio,id=s0,signal=off -serial chardev:s0
 # The QEMU window: resizable; the picture is scaled to the window size.
 WINDOW  ?= gtk,zoom-to-fit=on
 
+# GPU3D=1: a second card with 3D, drawn by the PC's own (docs/gl.md; needs the package gl: PKGS=gl)
+GPU3D   ?=
 run: all model
-	$(QEMU) $(SCREEN) -display $(WINDOW) $(SERIAL)
+	$(QEMU) $(SCREEN) $(if $(GPU3D),-device virtio-gpu-gl-pci) -display $(WINDOW)$(if $(GPU3D),$(,)gl=on) $(SERIAL)
 # run-nox: no screen at all (no display card): the first start happens on this terminal
 run-nox: all model
 	$(QEMU) -display none -vga none $(SERIAL)

@@ -58,6 +58,7 @@ ssh           elf       59K     69K
 sshd          elf       62K     73K
 svc           elf       17K     20K
 unixd         elf       21K     25K
+vgpu          elf       38K     49K
 vnet          elf       28K     52K
 wifi          elf       15K     18K
 wifid         elf       54K     48K

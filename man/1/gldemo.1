@@ -11,8 +11,8 @@ is the
 .B OpenGL demo
 app of the desktop, from the add-on package
 .BR gl :
-a lit, chequered cube drawn by shaders with Mesa (OpenGL ES; the processor
-draws). Drag it to turn it; the wheel brings it nearer;
+a lit, chequered cube drawn by shaders with Mesa (OpenGL ES): by QEMU's 3D
+card when there is one, else by the processor. Drag it to turn it; the wheel brings it nearer;
 .B Esc
 ends it.
 .PP
@@ -21,4 +21,5 @@ pictures it drew, their size, how many a second, and OpenGL's last error
 (0: none).
 .SH SEE ALSO
 .BR pkg (1),
-.BR atlas (4)
+.BR atlas (4),
+.BR vgpu (4)

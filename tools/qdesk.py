@@ -153,8 +153,12 @@ class Desk:
             self.pump(0.2)
             if b"Password:" in self.full[-200:]:
                 break
+        n = len(self.full)
         qserial.type_line(self.qemu, "rootpass1")
-        time.sleep(0.5)
+        for _ in range(100):                       # (the password check takes seconds on an emulated processor)
+            self.pump(0.2)
+            if b"root@" in self.full[n:]:
+                break
         qserial.type_line(self.qemu, "echo 1 > /tmp/atlas.debug")
         time.sleep(1)
 

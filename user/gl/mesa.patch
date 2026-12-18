@@ -1,6 +1,7 @@
 SIEOS: no kernel display drivers (no libdrm: the "pseudo-drm" way), and static
-libraries (a SIEOS program is one file). Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+libraries (a SIEOS program is one file); virgl without its Linux half. Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 
+--- a/meson.build
 --- a/meson.build
 +++ b/meson.build
 @@ -159,7 +159,7 @@
@@ -112,3 +113,34 @@ libraries (a SIEOS program is one file). Part of SIEOS. (c) Olivier Moulin. SPDX
    name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
    install : true,
  )
+--- a/src/gallium/meson.build
++++ b/src/gallium/meson.build
+@@ -171,7 +171,6 @@
+ if with_gallium_virgl
+   subdir('winsys/virgl/common')
+   if not with_platform_windows
+-    subdir('winsys/virgl/drm')
+     subdir('winsys/virgl/vtest')
+   endif
+   subdir('drivers/virgl')
+--- a/src/gallium/drivers/virgl/meson.build
++++ b/src/gallium/drivers/virgl/meson.build
+@@ -26,7 +26,6 @@
+ 
+ virgl_deps = [libvirgl]
+ if not with_platform_windows
+-  virgl_deps += libvirgldrm
+   virgl_deps += libvirglvtest
+ endif
+ 
+--- a/src/gallium/drivers/virgl/virgl_screen.c
++++ b/src/gallium/drivers/virgl/virgl_screen.c
+@@ -896,7 +896,7 @@
+    blake3_hasher blake3_ctx;
+    _mesa_blake3_init(&blake3_ctx);
+ 
+-#if HAVE_BUILD_ID
++#if 0   /* SIEOS: a static program has no dladdr, and the cache is off */
+    const struct build_id_note *note =
+       build_id_find_nhdr_for_addr(virgl_disk_cache_create);
+    assert(note);

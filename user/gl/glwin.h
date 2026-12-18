@@ -15,3 +15,5 @@ void glwin_size(int *w, int *h);              /* what to draw, for glViewport; c
 int  glwin_swap(void);                        /* show the picture -> 0; -1: the window is closed */
 void glwin_title(const char *title);
 void glwin_close(void);
+int  glwin_card(void);                        /* a program with no window: before its first EGL call, so the 3D
+                                                 card draws if there is one -> 1; 0: the processor will */

@@ -2,7 +2,8 @@
 """OpenGL tested in QEMU (make gl-test, docs/gl.md): gldemo, from its
 package, on the desktop: its cube is drawn in its colours, lit, and turns;
 the window made bigger is drawn at its new size; Esc ends it; which
-renderer drew, how fast, and no OpenGL error, from what it printed.
+renderer drew (QEMU's 3D card when there is one), how fast, and no OpenGL
+error, from what it printed; then it starts a second time.
 
     gltest.py CPUS SHOTS IMAGE QEMU...
 
@@ -32,7 +33,8 @@ def share(pix, f):
 
 yellow, blue = (lambda c: c[0] > c[2] + 40), (lambda c: c[2] > c[0] + 25 and c[2] > 60)
 d.send("gldemo")                                   # (from the serial console: what it prints is read here)
-d.wait("atlas: window 17 opened by pid", 15)
+d.wait("atlas: window 17 opened by pid", 30)
+d.wait("atlas: dbg window 17 at ", 30)
 end, a = time.time() + 60, []
 while not a or (share(a, yellow) < 0.02 and time.time() < end):
     time.sleep(1)
@@ -58,5 +60,20 @@ d.pump(0.5)
 t = d.full.decode(errors="replace")
 check("the renderer", "Mesa" in t, re.findall(r"gldemo: (.*Mesa.*?)\r?\n", t)[-1])
 check("no OpenGL error", "GL error 0" in t, re.findall(r"gldemo: (\d+ pictures.*?)\r?\n", t)[-1])
+if any("virtio-gpu-gl" in a for a in cmdline):       # (QEMU's 3D card: it must be the one that drew)
+    check("the 3D card drew", "gldemo: virgl" in t, "through /bin/vgpu")
+n = len(d.full)
+d.send("gltex")                                    # (tests/gl/gltex.c: 16 MiB there and back)
+end = time.time() + 60
+while not re.search(rb"gltex: .*: (ok|FAIL)\r?\n", d.full[n:]) and time.time() < end:
+    d.pump(0.5)
+x = re.findall(r"gltex: (.*?)\r?\n", d.full[n:].decode(errors="replace"))
+check("a large texture and buffer, there and back", x and x[-1].endswith(": ok"), "; ".join(x))
+n = len(d.full)
+d.send("gldemo")                                   # (again: the first one's context and textures are gone)
+end = time.time() + 30
+while not re.search(rb"gldemo: .*Mesa [0-9.]+\r?\n", d.full[n:]) and time.time() < end:
+    d.pump(0.5)
+check("a second start", re.search(rb"gldemo: .*Mesa [0-9.]+\r?\n", d.full[n:]), "it draws again")
 d.qemu.kill()
 print("PASS")

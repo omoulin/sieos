@@ -1,9 +1,10 @@
 # gl.mk - OpenGL ES (docs/gl.md), an add-on: Mesa (MIT licence) built with
-# libposix, its EGL and softpipe (the processor draws), static; a window for
-# its pictures (glwin.c) and a demo. Nothing downloaded is kept in git.
+# libposix, its EGL, softpipe (the processor draws) and virgl
+# (QEMU's 3D card, through the driver user/vgpu), static; a window for its
+# pictures (glwin.c) and a demo. Nothing downloaded is kept in git.
 #
 #   make pkg-gl     $(B)/pkg/gl.pkg: the demo
-#   make gl-test    it installed and looked at in QEMU (tools/gltest.py)
+#   make gl-test    it installed and looked at in QEMU (tools/gltest.py); GPU3D=1: on QEMU's 3D card
 #   make gl         the libraries for a program of one's own, in $(B)/gl
 #
 # Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
@@ -36,17 +37,18 @@ $(WKT)/bin/flex:
 	cp $(WKT)/src/flex/src/flex $@ && rm -rf $(WKT)/src/flex
 
 # ---- Mesa: EGL without a window system (surfaceless), OpenGL ES 2 and 3 and
-# OpenGL, the softpipe driver; no LLVM, no Vulkan, no shader cache
-$(GLB)/mesa.stamp: user/gl/mesa.patch user/gl/gl.mk $(wildcard user/gl/compat/*/*) $(WB)/stamp/zlib $(SYSROOT)/usr/lib/libc++.a $(SYSROOT)/usr/lib/libc.a | \
+# OpenGL, the softpipe and virgl drivers; no LLVM, no Vulkan, no shader cache
+$(GLB)/mesa.stamp: user/gl/mesa.patch user/gl/virgl_sieos.c include/mk/gpu3d.h user/gl/gl.mk $(wildcard user/gl/compat/*.h user/gl/compat/*/*) $(WB)/stamp/zlib $(SYSROOT)/usr/lib/libc++.a $(SYSROOT)/usr/lib/libc.a | \
     $(WKT)/py.stamp $(WKT)/bin/flex $(WKT)/bin/meson $(WKT)/bin/ninja $(WKT)/bin/bison
 	$(call fetch,https://archive.mesa3d.org/mesa-$(MESA_VER).tar.xz,mesa-$(MESA_VER).tar.xz,$(MESA_SHA))
 	rm -rf $(GLB)/mesa && mkdir -p $(GLB)/mesa && tar xJf .hosttools/dl/mesa-$(MESA_VER).tar.xz -C $(GLB)/mesa --strip-components=1
 	patch -s -d $(GLB)/mesa -p1 < user/gl/mesa.patch
+	cp user/gl/virgl_sieos.c $(GLB)/mesa/src/gallium/winsys/virgl/vtest/virgl_vtest_socket.c
 	cd $(GLB)/mesa && export PYTHONPATH=$(CURDIR)/$(WKT)/py && \
 	$(PKGENV) $(MESON) setup _b --cross-file $(CURDIR)/$(WB)/cross.txt --prefix=/usr --libdir=lib --buildtype=release -Db_ndebug=true \
 	    -Ddefault_library=static -Db_staticpic=false --wrap-mode=nofallback \
-	    -Dc_args="-ffunction-sections -fdata-sections -I$(CURDIR)/user/gl/compat" -Dcpp_args="-ffunction-sections -fdata-sections -I$(CURDIR)/user/gl/compat" \
-	    -Dplatforms= -Degl-native-platform=surfaceless -Dgallium-drivers=softpipe -Dvulkan-drivers= -Dvulkan-layers= \
+	    -Dc_args="-ffunction-sections -fdata-sections -I$(CURDIR)/user/gl/compat -I$(CURDIR)/include" -Dcpp_args="-ffunction-sections -fdata-sections -I$(CURDIR)/user/gl/compat -I$(CURDIR)/include" \
+	    -Dplatforms= -Degl-native-platform=surfaceless -Dgallium-drivers=softpipe,virgl -Dvulkan-drivers= -Dvulkan-layers= \
 	    -Dglx=disabled -Degl=enabled -Dgbm=disabled -Dgles1=disabled -Dgles2=enabled -Dopengl=true -Dglvnd=disabled -Dllvm=disabled \
 	    -Dshader-cache=disabled -Dxmlconfig=disabled -Dexpat=disabled -Dzstd=disabled -Dvalgrind=disabled -Dlibunwind=disabled \
 	    -Dlmsensors=disabled -Dbuild-tests=false -Dvideo-codecs= -Dtools= -Dgallium-va=disabled -Ddisplay-info=disabled \
@@ -62,12 +64,16 @@ $(GLB)/%.o: user/gl/%.c user/gl/glwin.h include/mk/atlas.h $(GLB)/mesa.stamp
 gl: $(GLB)/mesa.stamp $(GLB)/glwin.o
 $(GLB)/gldemo: $(GLB)/gldemo.o $(GLB)/glwin.o $(SYSROOT)/usr/lib/crt1.o
 	$(WB)/bin/c++ -o $@ $(filter $(GLB)/%.o,$^) $(GL_LIBS) && $(LLVM)/bin/llvm-strip $@
-$(PKGDIR)/gl.pkg: $(GLB)/gldemo user/gl/gldemo.app tools/pkg.py
+$(PKGDIR)/gl.pkg: $(GLB)/gldemo $(B)/vgpu.elf user/gl/gldemo.app tools/pkg.py
 	@mkdir -p $(@D)
-	$(PKG) build $@ gl $(PKGVER) --summary "OpenGL (Mesa): a 3D demo in a window" --dir /lib/gl --file $(GLB)/gldemo /bin/gldemo 755 \
+	$(PKG) build $@ gl $(PKGVER) --summary "OpenGL (Mesa): a 3D demo in a window" --dir /lib/gl --file $(GLB)/gldemo /bin/gldemo 755 --file $(B)/vgpu.elf /bin/vgpu 755 \
 	    --file $(GLB)/mesa/licenses/MIT /lib/gl/COPYING.mesa 644 --file user/gl/gldemo.app /etc/apps/gldemo.app 644
-gl-test: all $(PKGDIR)/gl.pkg
+$(GLB)/gltex: tests/gl/gltex.c $(GLB)/glwin.o $(GLB)/mesa.stamp $(SYSROOT)/usr/lib/crt1.o
+	$(WB)/bin/cc $(GL_CFLAGS) -c $< -o $@.o && $(WB)/bin/c++ -o $@ $@.o $(GLB)/glwin.o $(GL_LIBS) && $(LLVM)/bin/llvm-strip $@
+gl-test: all $(PKGDIR)/gl.pkg $(GLB)/gltex
 	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
 	$(PKG) install $(B)/host/siefs $(B)/test.img $(PKGDIR)/gl.pkg
-	python3 tools/gltest.py $(SMP) $(B)/screens $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) $(SCREEN) -display none -serial stdio
+	$(B)/host/siefs $(B)/test.img put $(GLB)/gltex /bin/gltex && $(B)/host/siefs $(B)/test.img chmod 755 /bin/gltex
+	python3 tools/gltest.py $(SMP) $(B)/screens $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) $(SCREEN) \
+	    $(if $(GPU3D),-device virtio-gpu-gl-pci -display egl-headless,-display none) -serial stdio
 .PHONY: gl gl-test

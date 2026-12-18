@@ -23,7 +23,7 @@ Start with the [README](../README.md) (what SIEOS is, how to run it), then:
 | [siefs.md](siefs.md) | SieFS, the file system: disk layout, commits, checksums, attributes, volumes, snapshots, encryption |
 | [accounts.md](accounts.md) | users, logins, the first start, Argon2id, account files |
 | [doom.md](doom.md) | Doom: the game in a window, its keys and game data, how a window gets keys pressed and released, the test |
-| [gl.md](gl.md) | OpenGL: Mesa drawing in a window, a program of one's own, what a graphics card needs |
+| [gl.md](gl.md) | OpenGL: Mesa drawing in a window, QEMU's 3D card (`make GPU3D=1 run`), a program of one's own |
 | [scriptures.md](scriptures.md) | Scriptures: the scriptures offline (footnotes, search, highlights, notes, Church Account sync), its port to SIEOS: an atlas window, HTTPS, the C library it needs, fonts, the test |
 | [ui.md](ui.md) | the UI toolkit (`sieos/ui.h`): widgets in the desktop's theme for programs' windows, menus, dialogs, a canvas; `uidemo`; the browser's toolbar |
 | [desktop.md](desktop.md) | the desktop: windows with title tabs, the Deskbar, workspaces, the sia strip, Files, Settings, Git, apps, the assistant |

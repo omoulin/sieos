@@ -1,0 +1,28 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/vgpu/vgpu.c include/mk/gpu3d.h
+.TH VGPU 4
+.SH NAME
+vgpu \- QEMU's 3D card
+.SH DESCRIPTION
+.B vgpu
+is the driver of QEMU's virtio-gpu card with 3D (virgl), port
+.BR gpu3d ,
+from the add-on package
+.BR gl .
+Mesa's virgl driver, in each program that draws with OpenGL, sends it
+commands; the card has the PC's graphics card run them. Each program has
+its own context and cannot use another's textures; both are ended when the
+program is gone. The desktop's screen is not its: that stays the other
+card's.
+.PP
+.BR init (8)
+starts it when the first program asks, and ends it when no program draws.
+Without such a card it answers that there is none, and programs draw with
+the processor.
+.PP
+At most 16 programs at once, 8192 textures and buffers in all, 8 MiB of
+pixels in one transfer.
+.SH SEE ALSO
+.BR gldemo (1),
+.BR atlas (4),
+.BR init (8)

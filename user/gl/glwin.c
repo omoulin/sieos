@@ -13,10 +13,12 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/random.h>
+#include <unistd.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <sieos/sieos.h>
+#include <mk/gpu3d.h>
 #include "glwin.h"
 
 #define NEV 256
@@ -86,12 +88,22 @@ static int resize(int w, int h)
 
 static int fail(const char *what) { fprintf(stderr, "glwin: %s\n", what); glwin_close(); return -1; }
 
+int glwin_card(void)
+{
+    static uint8_t caps[4096];
+    sieos_msg_t m = { .w = { G3_CAPS }, .rbuf = caps, .rlen = sizeof caps };
+    if (access("/bin/vgpu", X_OK) || sieos_call("gpu3d", &m) <= 0) return 0;
+    setenv("GALLIUM_DRIVER", "virpipe", 0);       /* (Mesa's name for virgl through its test back end) */
+    return 1;
+}
+
 int glwin_open(const char *title, int raw)
 {
     static const EGLint ca[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
                                  EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE };
     static const EGLint xa[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
     EGLint n = 0;
+    glwin_card();
     dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (!eglInitialize(dpy, 0, 0) || !eglChooseConfig(dpy, ca, &cfg, 1, &n) || !n ||
         (ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, xa)) == EGL_NO_CONTEXT) return fail("no OpenGL");

@@ -3,11 +3,18 @@
 Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 
 [Mesa](https://mesa3d.org) 26.2.5 on SIEOS: OpenGL ES 2 and 3.1, with
-shaders, in a window of the desktop. The **processor** draws (Mesa's
-softpipe): 21 pictures a second of the demo at 925 x 661 in QEMU on the PC; no
-graphics card is used yet (below). It is an
-add-on ([packages.md](packages.md)): `make pkg-gl`, then
-`pkg install gl.pkg` (or `pkg install gl`, from the repository).
+shaders, in a window of the desktop. In QEMU with its **3D card**, the
+PC's own graphics card draws (Mesa's virgl); elsewhere the **processor**
+does (Mesa's softpipe). It is an add-on ([packages.md](packages.md)):
+`make pkg-gl`, then `pkg install gl.pkg` (or `pkg install gl`, from the
+repository).
+
+| `gldemo` at 1656 x 957, in QEMU on the PC | Pictures a second |
+|---|---|
+| x86-64, the processor | 16 |
+| x86-64, the 3D card (the PC's Intel graphics) | 31 |
+| arm64 (emulated), the processor | 1.2 |
+| arm64 (emulated), the 3D card | 6.6 |
 
 ![A cube drawn by shaders](screens/gl.png)
 
@@ -51,8 +58,10 @@ from `eglGetProcAddress`), but nothing here tests it.
 | File | What it is |
 |---|---|
 | `user/gl/gl.mk` | fetches Mesa and the tools its build needs (flex, Python's mako and yaml), all pinned by SHA-256; builds it |
-| `user/gl/mesa.patch` | Mesa's build: no kernel display driver (its "pseudo-drm" way), static libraries |
-| `user/gl/compat/` | two small headers its `drm.h` wants |
+| `user/gl/mesa.patch` | Mesa's build: no kernel display driver (its "pseudo-drm" way), static libraries; virgl without its Linux half |
+| `user/gl/virgl_sieos.c` | virgl's requests as messages to `vgpu` |
+| `user/vgpu/vgpu.c` | the driver of QEMU's 3D card |
+| `user/gl/compat/` | three small headers of Linux's it includes |
 | `user/gl/glwin.c` | the window: Mesa draws off-screen, the picture is read back into the memory atlas shows |
 | `user/gl/gldemo.c` | the demo |
 
@@ -60,13 +69,37 @@ from `eglGetProcAddress`), but nothing here tests it.
 looks at the demo in QEMU: the cube in its colours, turning, the window
 made bigger, the renderer's name, no OpenGL error.
 
-## Not yet: a graphics card
+`make GPU3D=1 gl-test` does the same on QEMU's 3D card.
 
-1. **In QEMU**: its `virtio-gpu` card with 3D passes OpenGL on to the PC's
-   card. It needs a SIEOS driver for that card (contexts, buffers,
-   command streams) and Mesa's `virgl` driver with a SIEOS part in place
-   of Linux's `/dev/dri`.
-2. **Real cards** (the laptop's Intel and NVIDIA, the Pis' V3D): Mesa has
-   the half that makes commands; the half in the kernel on Linux (memory,
-   queues, resets, firmware) must be written for each. The same work as
-   for sia's model: [gpu-plan.md](gpu-plan.md).
+## The 3D card in QEMU
+
+```sh
+make PKGS=gl pkg-disk        # once, SIEOS not running: the package onto your disk
+make GPU3D=1 run
+```
+
+`GPU3D=1` adds a second card, `virtio-gpu-gl-pci` (QEMU built with OpenGL
+and virglrenderer; a window with `gl=on`). The desktop stays on the first.
+
+    program: Mesa's virgl driver          makes the card's commands
+       | port "gpu3d" (mk/gpu3d.h)        messages: commands, pixels
+    vgpu (user/vgpu, a driver)            a context a program, its own textures
+       | virtio queue
+    QEMU, virglrenderer                   the PC's OpenGL and its card
+
+Mesa's part is its test back end (`winsys/virgl/vtest`) with one file
+replaced, `user/gl/virgl_sieos.c`: what it sends through a socket on Linux
+is a message here. `glwin_open` asks the server; with no 3D card, or
+if the program set `GALLIUM_DRIVER` to `softpipe`, the processor draws. A program without
+a window calls `glwin_card()` before its first EGL call to have the same choice.
+
+Each picture is still read back from the card for the desktop to show. A
+message holds 8 MiB of pixels; larger transfers go in pieces (but not
+compressed textures: one over 8 MiB is refused).
+
+## Not yet: real cards
+
+The laptop's Intel and NVIDIA, the Pis' V3D: Mesa has the half that makes
+commands; the half in the kernel on Linux (memory, queues, resets,
+firmware) must be written for each. The same work as for sia's model:
+[gpu-plan.md](gpu-plan.md).

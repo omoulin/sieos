@@ -127,6 +127,9 @@ static svc_t svc[MAXSVC] = {
     { .i = { "gpio",  0, 0, 0, 0, SVC_ALWAYS, 1, 0, "gpio", 0 }, "/bin/gpiod", "gpiod" },
     /* sound (a driver): started by its first user, then kept (the volume) */
     { .i = { "audio", 0, 0, 0, 0, SVC_ALWAYS, 1, 0, "audio", 0 }, "/bin/audiod", "audiod" },
+    /* QEMU's 3D card (a driver, from the package gl: docs/gl.md): started by the
+     * first program that draws with it */
+    { .i = { "gpu3d", 0, 0, 0, 0, SVC_ALWAYS, 1, 0, "gpu3d", MIN }, "/bin/vgpu", "vgpu" },
     /* the network: kept a while, since starting means a new DHCP exchange;
      * the card's driver stops after netd (it is busy while netd runs) */
     { .i = { "vnet",  0, 0, 0, 0, SVC_ALWAYS, 1, 0, "nic0", 10 * MIN }, "/bin/vnet", "vnet" },
