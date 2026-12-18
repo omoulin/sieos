@@ -8,7 +8,7 @@ Start with the [README](../README.md) (what SIEOS is, how to run it), then:
 |---|---|
 | [man/](../man) | the manual pages, classic Unix style: sections 1 (commands), 2 (system calls), 4 (servers), 5 (files), 7 (overviews), 8 (administration); `man` on SIEOS, `make man-html` (build/man-html/), `make man-check`; the format: man(7) |
 | [status.md](status.md) | what works on each architecture, what is next, history |
-| [packages.md](packages.md) | add-on packages: the base system and what is not in it (web, python, scriptures, doom, gl, model), `make PKGS=...`, `/bin/pkg`, the Packages window, the repository (`repo/`, `make repo`), the format |
+| [packages.md](packages.md) | add-on packages: the base system and what is not in it (web, python, scriptures, doom, gl, music, model), `make PKGS=...`, `/bin/pkg`, the Packages window, the repository (`repo/`, `make repo`), the format |
 | [budgets.md](budgets.md) | size budgets: the limits every build checks (kernel, modules, programs, base system, images), `make budget`, raising a limit |
 | [kernel.md](kernel.md) | the guided tour: boot, messages, every server, crashes, on-demand servers, CPUs and time |
 | [arch.md](arch.md) | the portable core and its architectures: the interface, x86-64, AArch64 (QEMU `virt`) |
@@ -22,12 +22,13 @@ Start with the [README](../README.md) (what SIEOS is, how to run it), then:
 | [surface-pro-7.md](surface-pro-7.md) | the second laptop, a Surface Pro 7 (Ice Lake): the Type Cover, the buttons, battery through the Surface Aggregator (SAM), the lid, the touch screen (IPTS), sound (ALC274), power without S3; what is left (pen, multi-touch, sensor hub, cameras, s2idle) and what to check |
 | [siefs.md](siefs.md) | SieFS, the file system: disk layout, commits, checksums, attributes, volumes, snapshots, encryption |
 | [accounts.md](accounts.md) | users, logins, the first start, Argon2id, account files |
+| [music.md](music.md) | the music player: what it plays, its keys, the equalizer, radios, how it works, the test |
 | [doom.md](doom.md) | Doom: the game in a window, its keys and game data, how a window gets keys pressed and released, the test |
 | [gl.md](gl.md) | OpenGL: Mesa drawing in a window, QEMU's 3D card (`make GPU3D=1 run`), a program of one's own |
 | [scriptures.md](scriptures.md) | Scriptures: the scriptures offline (footnotes, search, highlights, notes, Church Account sync), its port to SIEOS: an atlas window, HTTPS, the C library it needs, fonts, the test |
 | [ui.md](ui.md) | the UI toolkit (`sieos/ui.h`): widgets in the desktop's theme for programs' windows, menus, dialogs, a canvas; `uidemo`; the browser's toolbar |
 | [desktop.md](desktop.md) | the desktop: windows with title tabs, the Deskbar, workspaces, the sia strip, Files, Settings, Git, apps, the assistant |
-| [audio.md](audio.md) | sound: Intel HD Audio playing and recording, the audio server, `play`, `rec`, `vol`, the test |
+| [audio.md](audio.md) | sound: Intel HD Audio playing and recording, the audio server (several programs at once), `play`, `rec`, `vol`, the test |
 | [bluetooth.md](bluetooth.md) | Bluetooth: btd (HCI, L2CAP, SMP), the AX210 over USB and the Pis' UART, keyboards and mice (classic HID, HID over GATT), `bt`, Settings |
 | [net.md](net.md) | the network: drivers, TCP/IP, DHCP, DNS, HTTP, TLS 1.3/1.2, `fetch` |
 | [ssh.md](ssh.md) | SSH: `ssh`, `ssh-keygen`, `sshd`; the transport, Ed25519, how a remote shell gets its terminal, tests |

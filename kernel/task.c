@@ -656,7 +656,7 @@ long thread_create(uint64_t entry, uint64_t stack, uint64_t arg)
     task_t *t = thread_new(cur->proc);
     if (!t) return -ENOMEM;
     int tid = t->tid;
-    arch_thread_start(t, entry, (stack & ~15UL) - 8, arg);   /* -8: as if called (the ABI's alignment) */
+    arch_thread_start(t, entry, ARCH_THREAD_SP(stack & ~15UL), arg);
     ready(t);
     return tid;
 }

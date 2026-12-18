@@ -169,6 +169,9 @@ static inline void arch_tls_switch(arch_cpu_t *a, uint64_t base)   /* a thread's
 {
     if (base != a->tls_loaded) asm volatile("msr tpidr_el0, %0" : : "r"(a->tls_loaded = base));
 }
+/* A thread's first stack pointer, from a 16-byte aligned top: aligned too
+ * (compilers build addresses on it with "orr"). */
+#define ARCH_THREAD_SP(top) (top)
 /* Idle polling (task.c): let pending interrupts in for a moment. */
 static inline void arch_irq_window(void) { asm volatile("msr daifclr, #2; isb; msr daifset, #2" : : : "memory"); }
 /* A CPU spinning in the kernel (for a lock, or for a thread to leave its

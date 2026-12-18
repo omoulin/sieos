@@ -76,7 +76,7 @@ typedef struct {
     unsigned seen;                  /* lines typed when we last looked at the files */
     char *ring;                     /* the last HIST lines, TCMAX characters each */
     tty_t tty;
-    char pend[160];                 /* an app's command line, typed when its shell first reads */
+    char pend[320];                 /* an app's command line, typed when its shell first reads */
 } term_t;
 
 static item_t items[MAXITEM];       /* the user's files (for the sia strip and sia) */
@@ -1332,9 +1332,29 @@ static void unlock(void)
 }
 
 /* ---- Files and apps: opening them. */
-static int open_file(const char *path)                   /* in the editor (a .ppm: in the Camera window) */
+static void app_start(const char *path, const char *arg);
+/* The app that says it opens files like this one (its launcher's "opens=": their ends) -> 1: started. */
+static int open_with(const char *path)
+{
+    const char *dot = 0;
+    char ext[8], list[128];
+    for (const char *p = path; *p; p++) if (*p == '.') dot = p; else if (*p == '/') dot = 0;
+    if (!dot || strlcpy(ext, dot + 1, sizeof ext) >= sizeof ext || !ext[0] || strchr(path, '"') || strlen(path) > 200) return 0;
+    for (char *c = ext; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+    for (int i = 0; i < napps; i++) {
+        size_t n = 0, l = strlen(ext);
+        char *f = file_get(apps[i].path, &n);
+        app_field(f, "opens", list, sizeof list);
+        free(f);
+        for (const char *p = list; p && *p; p = strchr(p, ' ') ? strchr(p, ' ') + 1 : 0)
+            if (same_n(p, ext, l) && (!p[l] || p[l] == ' ')) { app_start(apps[i].path, path); return 1; }
+    }
+    return 0;
+}
+static int open_file(const char *path)                   /* in its app, else the editor (a .ppm: in the Camera window) */
 {
     size_t pl = strlen(path);
+    if (atlas_may(path, 0) && open_with(path)) return 0;
     if (pl > 4 && !strcmp(path + pl - 4, ".ppm") && atlas_may(path, 0) && !cam_show(path)) { cam_on = 1; show_win(W_CAM); settle(); return 0; }
     if (!atlas_may(path, 0) || edit_open(path) < 0) { strlcpy(toast, "Cannot open that file.", sizeof toast); settle(); return -EACCES; }
     show_win(W_EDIT);
@@ -1391,8 +1411,8 @@ void atlas_show(int w)
 }
 
 /* Start an app: a terminal (a shell as the logged-in user, never root)
- * which runs the app's command when it first asks for a line. */
-static void app_start(const char *path)
+ * which runs the app's command when it first asks for a line; arg: a file for it, or 0. */
+static void app_start(const char *path, const char *arg)
 {
     size_t n = 0;
     char *f = atlas_may(path, 0) || !memcmp(path, "/etc/apps/", 10) ? file_get(path, &n) : 0;
@@ -1415,14 +1435,15 @@ static void app_start(const char *path)
     if (strcmp(rn, "/bin/sh")) {
         char *p = terms[t].pend;
         p += strlcpy(p, rn, 64);
-        if (args[0]) { *p++ = ' '; strlcpy(p, args, 96); }
+        if (args[0]) { *p++ = ' '; p += strlcpy(p, args, 96); }
+        if (arg) { *p++ = ' '; *p++ = '"'; p += strlcpy(p, arg, 201); *p++ = '"'; *p = 0; }
     }
     say("atlas: app %s started (terminal %d)\n", nm, terms[t].chan);
     show_win(t);
     if (!strcmp(kind, "window")) { wm_min(t); focus = wm_top(); }   /* (it opens its own: its terminal waits on the Deskbar) */
     settle();
 }
-int atlas_run_app(const char *path) { app_start(path); return 0; }
+int atlas_run_app(const char *path) { app_start(path, 0); return 0; }
 
 /* The editor's untitled tab: saved under this name, in the folder its
  * tree shows (the home folder unless moved). */
@@ -1617,7 +1638,7 @@ static void menu_do(int k)
     switch (act) {
     case A_SEP: redraw(); return;
     case A_TERM: case A_SIA: case A_FILES: case A_EDITOR: case A_SETTINGS: case A_PINS: db_start(act); return;
-    case A_RUNAPP: app_start(arg); return;
+    case A_RUNAPP: app_start(arg, 0); return;
     case A_WINDOW: { int v = 0; for (const char *p = arg; *p; p++) v = v * 10 + *p - '0'; show_win(v); settle(); return; }
     case A_LOGOUT: logout(); redraw(); return;
     case A_LOCK: lock(); return;
@@ -1673,8 +1694,8 @@ static void open_result(int i)
     strlcpy(q, query[0] == '?' ? query + 1 : query, sizeof q);
     query[0] = 0; nres = nfound = 0; strip_on = 0;
     if (k == R_FILE) { atlas_open_file(items[a].path); return; }
-    if (k == R_APP) { app_start(items[a].path); return; }
-    if (k == R_SYSAPP) { app_start(apps[a].path); return; }
+    if (k == R_APP) { app_start(items[a].path, 0); return; }
+    if (k == R_SYSAPP) { app_start(apps[a].path, 0); return; }
     char *s = q;
     while (*s == ' ') s++;
     say("atlas: ask from the strip\n");

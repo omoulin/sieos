@@ -484,7 +484,8 @@ typedef struct { uint32_t mask, steps, step_us, loop; } gpio_pattern_t;
 enum {
     AUDIO_WRITE = 1,  /* sbuf = frames, after the caller's last ones; playing starts -> bytes
                          taken, maybe fewer (0: there was no room; the reply waited for
-                         some: send again)                                       */
+                         some: send again); w[2] = bytes of the caller's still to be heard
+                         (0: not known), for a player to pace itself by           */
     AUDIO_READ,       /* w[1] = rbuf's size; recording starts, and runs while someone
                          reads -> bytes in rbuf (waits for some)                 */
     AUDIO_VOL,        /* w[1] = volume 0-100, | AUDIO_MUTE; AUDIO_ASK: no change -> the same */

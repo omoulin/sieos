@@ -50,7 +50,7 @@ void __start(char *args)
     while (*args && argc < 31) {            /* split at spaces, in place (31 words at most) */
         while (*args == ' ') *args++ = 0;
         if (*args) argv[argc++] = args;
-        while (*args && *args != ' ') args++;
+        for (; *args && *args != ' '; args++) if (*args == '\003') *args = ' ';   /* (a space inside a word: the shell's) */
     }
     argv[argc] = 0;
     sys_exit(main(argc, argv));

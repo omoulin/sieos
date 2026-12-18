@@ -1,0 +1,67 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/music/music.c
+.TH MUSIC 1
+.SH NAME
+music \- the music player
+.SH SYNOPSIS
+.B music
+.RI [ file " | " folder " | " list " | " address ...]
+.br
+.B music \-t
+.IR file ...
+.SH DESCRIPTION
+.B music
+is the
+.B Music
+app of the desktop, from the add-on package
+.BR music .
+It plays MP3, AAC and Apple Lossless (M4A), FLAC, Ogg Vorbis, Opus and WAV
+files, and internet radios (http:// and https://), with an equalizer and a
+playlist. Without arguments it has the last playlist; a folder gives all its
+songs; a list is an .m3u or a .pls. If a player runs already, it takes what
+this one is given.
+.TP
+.B \-t
+Plays the files one after the other without a window, and says what each is.
+.TP
+.B \-n
+The same, silent: only decodes them.
+.SS Keys
+.TP
+.BR z ", " x ", " c ", " v ", " b
+previous, play, pause, stop, next
+.TP
+.BR Left ", " Right
+5 seconds back, on
+.TP
+.BR + ", " \-
+the volume
+.TP
+.BR s ", " r ", " e ", " l
+shuffle, repeat, the equalizer shown or not, open a file
+.TP
+.BR Enter ", " Del
+play, remove the chosen song
+.SH EXIT STATUS
+0; 1 if a file could not be played
+.RB ( \-t ", " \-n ),
+or without a desktop.
+.SH FILES
+.TP
+.B ~/.music/
+the playlist, the settings, one's own radios
+.RB ( radios.m3u )
+.TP
+.B /lib/music/radios.m3u
+the radios of the Radio menu
+.SH EXAMPLES
+.nf
+music ~/Music
+music "a name with spaces.mp3"
+music https://host/radio.mp3
+.fi
+.SH SEE ALSO
+.BR play (1),
+.BR audiod (4)
+.SH BUGS
+No HLS radios, no DRM. Letters outside ASCII lose their accents or show as ?.

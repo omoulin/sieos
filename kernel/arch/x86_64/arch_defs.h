@@ -153,6 +153,9 @@ static inline void arch_tls_switch(arch_cpu_t *a, uint64_t base)            /* a
  * costs less; xchg is a store and a full barrier at once. */
 #define smp_mb() asm volatile("lock orl $0, (%%rsp)" : : : "memory", "cc")
 #define store_mb(p, v) ((void)__atomic_exchange_n((p), (v), __ATOMIC_SEQ_CST))
+/* A thread's first stack pointer, from a 16-byte aligned top: as if its
+ * function had been called (the return address pushed). */
+#define ARCH_THREAD_SP(top) ((top) - 8)
 /* Idle polling (task.c): let pending interrupts in for a moment (sti takes
  * effect after the next instruction). */
 static inline void arch_irq_window(void) { asm volatile("sti; nop; cli" : : : "memory"); }

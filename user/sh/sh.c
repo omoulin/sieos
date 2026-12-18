@@ -534,7 +534,7 @@ static int program(int ac, char **av)
     else { strlcpy(path, "/bin/", sizeof path); strlcpy(path + 5, av[0], sizeof path - 5); }
     for (int i = 0; i < ac && n < sizeof args - 1; i++) {
         if (i) args[n++] = ' ';
-        n += strlcpy(args + n, i ? av[i] : base, sizeof args - n);
+        for (const char *w = i ? av[i] : base; *w && n < sizeof args - 1; w++) args[n++] = *w == ' ' ? '\003' : *w;   /* (__start puts the space back) */
     }
     if (n >= sizeof args) n = sizeof args - 1;
     args[n] = 0;

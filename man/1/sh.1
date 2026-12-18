@@ -13,7 +13,7 @@ sh \- the SIEOS shell
 .B sh
 reads lines from its terminal and runs them, one at a time. A line is split
 into words at spaces and tabs; a part between double quotes keeps its
-spaces, and the quotes go. A word that starts with
+spaces, also when it goes to a program, and the quotes go. A word that starts with
 .B #
 starts a comment: it and the rest of the line are ignored. At most 31 words
 are kept.

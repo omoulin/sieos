@@ -1,0 +1,7 @@
+#EXTM3U
+#EXTINF:0,FIP
+https://icecast.radiofrance.fr/fip-midfi.mp3
+#EXTINF:0,France Musique
+https://icecast.radiofrance.fr/francemusique-midfi.mp3
+#EXTINF:0,France Inter
+https://icecast.radiofrance.fr/franceinter-midfi.mp3

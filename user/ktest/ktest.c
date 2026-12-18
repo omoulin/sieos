@@ -124,6 +124,11 @@ static void tls_thread(void *a)
 {
     int id = (int)(intptr_t)a + 1;
     if (tv != 42) __atomic_fetch_add(&bad, 1, __ATOMIC_RELAXED);   /* the initial value */
+#if defined(__aarch64__)
+    uint64_t sp;
+    asm volatile("mov %0, sp" : "=r"(sp));
+    if (sp & 15) __atomic_fetch_add(&bad, 1, __ATOMIC_RELAXED);    /* a thread's stack: 16-byte aligned, always */
+#endif
     tv = id;
     memset(tarr, id, sizeof tarr);
     for (int round = 0; round < 20; round++) {

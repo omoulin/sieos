@@ -386,10 +386,11 @@ kind=terminal
 | `run` | the program (absolute path) |
 | `args` | its arguments (one line) |
 | `kind` | `terminal`: runs in a new terminal; `editor`: opens the editor on an empty, untitled file; `settings`: opens Settings; `git`: the Git window; `mail`: opens Mail; `camera`: the Camera window; `install`: the Install window ([install.md](install.md)); `window`: a program that opens its own window (the web browser): its terminal waits minimized |
+| `opens` | the files it opens, by the ends of their names (`opens=mp3 m4a flac`): one chosen in Files or the strip starts it with that file, instead of the editor (launchers in `/etc/apps`) |
 
 - Everyone's apps are in `/etc/apps`: Shell, Assistant chat, Text editor,
   Settings, Mail, Camera, Services, Packages, Hello, Fetch a web page, Disk
-  benchmark, Git, Install; the add-on packages bring theirs: Web, Python, Scriptures
+  benchmark, Git, Install; the add-on packages bring theirs: Web, Python, Scriptures, Music...
   ([packages.md](packages.md), [scriptures.md](scriptures.md)). Yours are
   any `.app` file in your home folder (the strip and Files find them).
 - Starting an app opens a terminal **as you**; its shell runs the app's

@@ -71,6 +71,7 @@ scriptures.pkg file    580K    576K   pkg/scriptures.pkg
 web.pkg       file    35.6M   36.4M   pkg/web.pkg
 doom.pkg      file    10.6M   10.6M   pkg/doom.pkg
 gl.pkg        file     4.2M    4.2M   pkg/gl.pkg
+music.pkg     file     1.1M    1.0M   pkg/music.pkg
 # -- the base system and its images
 rootfs        tree      4.1M    4.0M
 usb-image     img     14.0M       -   sieos-usb.img

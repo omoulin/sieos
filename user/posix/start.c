@@ -90,7 +90,7 @@ _Noreturn void __sieos_start(char *args)
         while (*a && argc < 63) {                    /* words, split at spaces */
             while (*a == ' ') *a++ = 0;
             if (*a) argv[argc++] = a;
-            while (*a && *a != ' ') a++;
+            for (; *a && *a != ' '; a++) if (*a == '\003') *a = ' ';   /* (a space inside a word) */
         }
         for (int i = 0; i < envc; i++) {
             size_t n = 0;

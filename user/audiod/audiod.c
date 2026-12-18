@@ -346,12 +346,12 @@ int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
     if (setup()) { printf("audiod: no sound card\n"); return 2; }
-    long port = port_create("audio"), from = 0, r = 0, r1 = 0;
+    long port = port_create("audio"), from = 0, r = 0, r1 = 0, r2 = 0;
     for (int i = 0; i < nh; i++) if (irq_bind(hc[i].irq, port)) return 2;
     for (int answer = 0;; ) {
-        msg_t m = { .w = { r, r1 }, .rbuf = stage, .rlen = sizeof stage };
+        msg_t m = { .w = { r, r1, r2 }, .rbuf = stage, .rlen = sizeof stage };
         from = answer ? ipc_reply_recv(from, port, &m) : ipc_recv(port, &m);
-        answer = 0; r1 = 0;
+        answer = 0; r1 = r2 = 0;
         if (from <= 0) { if (!from) interrupt(); continue; }
         switch (m.w[0]) {
         case AUDIO_WRITE: {
@@ -373,7 +373,7 @@ int main(int argc, char **argv)
                 h = out.c;
                 uint64_t now = base + (r32(out.sd + SD_LPIB) % RING + RING - out.hp) % RING;
                 if (a->at < now + 256) a->at = (now + AHEAD) & ~3ull;
-            }
+            } else if (!a->at) a->at = AHEAD;        /* (time for the next write to come) */
             uint64_t room = base + RING - a->at;
             if (n > room) n = (uint32_t)room;
             if (!n) { if (!m.rlen) { r = 0; break; } a->tok = from; continue; }   /* full: the answer waits for room */
@@ -385,6 +385,7 @@ int main(int argc, char **argv)
                 if (sel && hdmi_scan(0)) { output(!ach); r = 0; break; }
                 jack(); start(&out);
             }
+            r2 = (long)(a->at - base - (r32(out.sd + SD_LPIB) % RING + RING - out.hp) % RING);
             r = n;
             break;
         }
