@@ -41,7 +41,10 @@ enum { INJ_KEY = 1, INJ_REL, INJ_ABS };
  * its resolution; buttons = MB_... held; code = the wheel's movement (signed,
  * + = towards the user = scroll down). */
 typedef struct { uint8_t type, buttons; uint16_t code, x, y; } con_event_t;
-enum { EV_KEY = 1, EV_MOUSE };
+/* EV_RAWKEY: a key itself, pressed or released (no repeats), beside the EV_KEY it
+ * may make: code = its set-1 scancode (0..0x7F), | RAW_EXT (extended), | RAW_UP (released). */
+enum { EV_KEY = 1, EV_MOUSE, EV_RAWKEY };
+enum { RAW_UP = 0x80, RAW_EXT = 0x100 };
 enum { MB_LEFT = 1, MB_RIGHT = 2, MB_MIDDLE = 4 };
 enum { KEY_UP = 0x101, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_PGUP, KEY_PGDN, KEY_HOME, KEY_END,
        KEY_DEL, KEY_BTAB,            /* KEY_BTAB: Shift+Tab */

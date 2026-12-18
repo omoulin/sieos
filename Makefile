@@ -1029,6 +1029,7 @@ $(PKGDIR)/web.pkg: $(WB)/web $(WEB_BASE) $(WEB_DATA) user/web/web.app tools/pkg.
 $(PKGDIR)/model.pkg: models/$(PKGMODEL) tools/pkg.py
 	@mkdir -p $(@D)
 	$(PKG) build $@ model $(PKGVER) --summary "The assistant's language model" --dir /models --file models/$(PKGMODEL) /models/$(PKGMODEL) 644
+include user/doom/doom.mk
 pkg-%: $(PKGDIR)/%.pkg
 	@$(PKG) show $< | sed -n 's/^\(name\|version\|size\) //p' | tr '\n' ' '; echo "-> $<, $$(du -k $< | cut -f1) KiB"
 # pkg-disk: the packages PKGS onto $(B)/disk.img (make first; never while QEMU runs on it)
@@ -1039,8 +1040,8 @@ pkg-disk: $(B)/disk.img $(PKGFILES)
 # repo: the packages published in repo/ARCH with their index, both architectures:
 # the folder to put on the web server as https://www.sieos.org/repo, where
 # pkg search, install NAME and upgrade look. Unchanged packages keep their
-# version. REPOPKGS: which (web too once WebKit is built; what is in repo/ stays)
-REPOPKGS ?= python scriptures $(if $(wildcard $(WB)/web),web)
+# version. REPOPKGS: which (doom and web too once they are built; what is in repo/ stays)
+REPOPKGS ?= python scriptures $(if $(wildcard $(B)/doom/doom),doom) $(if $(wildcard $(WB)/web),web)
 repo:
 	$(MAKE) ARCH=x86_64 repo-arch
 	$(MAKE) ARCH=arm64 repo-arch

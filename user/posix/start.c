@@ -30,6 +30,7 @@ __attribute__((weak)) void *__dso_handle = &__dso_handle;   /* (C++ static destr
 void *__sieos_main_stack(size_t size);
 void __sieos_random(void *buf, size_t n);
 void __sieos_startdir(const char *dir);
+void __sieos_home(char *out, size_t n);
 unsigned long __sieos_hwcap(void);
 int __sieos_claim(uint64_t cookie, char *buf, size_t size, char ***argv, char ***envp);
 _Noreturn void __sieos_exit(int code);
@@ -67,7 +68,8 @@ _Noreturn void __sieos_start(char *args)
     while (*dir && *dir != '\001') dir++;
     if (*dir) { *dir++ = 0; __sieos_startdir(dir); }
     while (*ck && *ck != '\002') ck++;
-    static const char *env0[] = { "PATH=/bin", "HOME=/", "LANG=C.UTF-8", 0 };
+    static char home[80] = "HOME=/";
+    static const char *env0[] = { "PATH=/bin", home, "LANG=C.UTF-8", 0 };
     static char *argv0[64], *envp0[4];
     char **argv = argv0, **envp = envp0;
     int argc = 0, envc = 3;
@@ -83,6 +85,7 @@ _Noreturn void __sieos_start(char *args)
     } else {                                         /* started by SIEOS's own (sh, spawn_file) */
         size_t len = 0;
         while (args[len]) len++;
+        __sieos_home(home + 5, sizeof home - 5);     /* (the user's) */
         char *a = put(&top, args, len + 1);
         while (*a && argc < 63) {                    /* words, split at spaces */
             while (*a == ' ') *a++ = 0;

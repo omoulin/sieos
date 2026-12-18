@@ -25,6 +25,9 @@
  *   ATLAS_WIN_THEME   rbuf <- atlas_theme_t: the desktop's look, as a program
  *                     draws to match it (the UI toolkit, sieos/ui.h) -> 0;
  *                     ATW_THEME comes to every window when it changes
+ *   ATLAS_WIN_RAWKEYS w[1] = window, w[2] = 1: keys come as ATW_RAWKEY, pressed and
+ *                     released (a game), not as ATW_KEY; the desktop's shortcuts rest
+ *                     while the window has the keys (Super+L locks still). 0: back -> 0
  *
  * Keys: the character (Ctrl applied) or a KEY_...: Ctrl+F (6), Ctrl+V (22),
  * Ctrl+Enter and Ctrl+Shift+letter come to the window too (the desktop
@@ -39,7 +42,7 @@
 #include <stdint.h>
 
 enum { ATLAS_WIN_OPEN = 130, ATLAS_WIN_BUFFER, ATLAS_WIN_DAMAGE, ATLAS_WIN_EVENT, ATLAS_WIN_TITLE, ATLAS_WIN_CLOSE,
-       ATLAS_WIN_CLIP_GET, ATLAS_WIN_CLIP_SET, ATLAS_WIN_THEME };
+       ATLAS_WIN_CLIP_GET, ATLAS_WIN_CLIP_SET, ATLAS_WIN_THEME, ATLAS_WIN_RAWKEYS };
 #define ATLAS_WIN_MAX 8                  /* windows of other programs at once */
 
 typedef struct { int32_t x0, y0, x1, y1; } atlas_rect_t;
@@ -49,9 +52,11 @@ typedef struct { int32_t x0, y0, x1, y1; } atlas_rect_t;
  * ATW_SIZE: x, y = the insides' new width and height, code = the desktop's
  * zoom in % (its text size: 100 normal, 200 twice as big); ATW_FOCUS: code 1 in,
  * 0 out; ATW_CLOSE: the user closed it (it is gone); ATW_THEME: the zoom
- * or the palette changed (ATLAS_WIN_THEME again), code = the look. */
+ * or the palette changed (ATLAS_WIN_THEME again), code = the look; ATW_RAWKEY
+ * (ATLAS_WIN_RAWKEYS): code = the key, a con_event_t's EV_RAWKEY code (mk/proto.h). On
+ * ATW_FOCUS 0 the keys held are released: no event says so. */
 typedef struct { uint16_t type, code; int16_t x, y; uint8_t buttons; int8_t wheel; uint16_t _pad; } atlas_event_t;
-enum { ATW_KEY = 1, ATW_POINTER, ATW_SIZE, ATW_FOCUS, ATW_CLOSE, ATW_THEME };
+enum { ATW_KEY = 1, ATW_POINTER, ATW_SIZE, ATW_FOCUS, ATW_CLOSE, ATW_THEME, ATW_RAWKEY };
 /* The theme: atlas's palette as it shows on the screen (a program's pixels
  * are shown as they are, so it draws these to look like the desktop; its
  * glass as solid colour over the desk's middle), the look (glass, by day

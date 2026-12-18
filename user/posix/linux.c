@@ -594,6 +594,34 @@ static long ppid(void)
     return S3(SYS_TASKS, &t, 1, pid - 1) == 1 && t.pid == pid ? t.ppid : 1;
 }
 
+/* The user's home folder, for $HOME (start.c): /etc/users, lines of name, uid, gid, home... (tabs) */
+void __sieos_home(char *out, size_t n)
+{
+    static char b[16 << 10];
+    long uid = ident(1), h = fs_path(FS_OPEN, "/etc/users", FS_RDONLY, 0, 0, 0), got = 0;
+    if (h >= 0) {
+        msg_t m = { .w = { FS_READ, (uint64_t)h, 0, sizeof b - 1 }, .rbuf = b, .rlen = sizeof b - 1 };
+        got = fs(&m);
+        msg_t c = { .w = { FS_CLOSE, (uint64_t)h } };
+        fs(&c);
+    }
+    b[got > 0 ? got : 0] = 0;
+    for (char *l = b; *l; ) {
+        char *f[4] = { l, 0, 0, 0 }, *p = l;
+        int k = 1;
+        for (; *p && *p != '\n'; p++) if (*p == '\t' && k < 4) f[k++] = p + 1;
+        long u = 0;
+        for (char *d = f[1]; d && *d >= '0' && *d <= '9'; d++) u = u * 10 + *d - '0';
+        if (*l != '#' && k == 4 && f[1][0] != '\t' && u == uid && f[3][0] == '/') {
+            size_t i = 0;
+            for (char *s = f[3]; *s && *s != '\t' && *s != '\n' && i < n - 1; ) out[i++] = *s++;
+            out[i] = 0;
+            return;
+        }
+        l = *p ? p + 1 : p;
+    }
+}
+
 void __sieos_random(void *buf, size_t n)
 {
     for (size_t d = 0; d < n; ) {

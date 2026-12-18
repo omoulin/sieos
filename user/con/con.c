@@ -38,7 +38,7 @@ static void echo_out(tty_t *t, const char *s, size_t n) { (void)t; output(s, n);
 /* ---- The input owner (CON_INPUT): events wait in a small queue until it
  * asks for them. Consecutive mouse moves are merged: only where the pointer
  * is now matters, so a busy desktop never falls behind. */
-#define NQ 128
+#define NQ 256
 static con_event_t q[NQ];
 static int nq, owner;                        /* owner: its pid (0: none) */
 static long owner_tok;                       /* its CON_INPUT waiting for events */
@@ -58,6 +58,7 @@ static void event(int type, int code, int buttons, int x, int y)
         mk_ident_t id;
         if (sys_ident(owner, &id) < 0) { owner = 0; nq = 0; }
     }
+    if (!owner && type == EV_RAWKEY) return;
     if (!owner) { if (type == EV_KEY) tty_key(&tty, code == KEY_CRET ? '\n' : code >= KEY_CSA && code < KEY_LOCK ? code - KEY_CSA + 1 : code); return; }
     con_event_t *l = nq ? &q[nq - 1] : 0;
     if (type == EV_MOUSE && !code && l && l->type == EV_MOUSE && !l->code && l->buttons == buttons) {
@@ -92,6 +93,11 @@ static void keyboard(uint8_t sc)
     if (sc == 0xE0) { ext = 1; return; }
     int up = sc & 0x80, key = sc & 0x7F, e = ext;
     ext = 0;
+    static uint8_t held[2][128];                               /* (the key itself, for programs that ask: games) */
+    if (held[!!e][key] != !up && !(e && (key == 0x2A || key == 0x36))) {   /* (no repeats, nor the made-up Shifts of E0 keys) */
+        held[!!e][key] = !up;
+        event(EV_RAWKEY, key | (e ? RAW_EXT : 0) | up, mb, mx, my);
+    }
     if (key == 0x2A || key == 0x36) { shift = !up; return; }   /* Shift */
     if (key == 0x1D) { ctrl = !up; return; }                   /* Ctrl (left or right) */
     if (e && (key == 0x5B || key == 0x5C)) { super = !up; return; }   /* Super (the Windows key) */

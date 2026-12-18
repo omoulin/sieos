@@ -1782,6 +1782,7 @@ static void key(int c)
         else if (c >= 32 && c < 127 && n + 1 < sizeof pr.buf) { pr.buf[n] = c; pr.buf[n + 1] = 0; redraw_box(SW / 2 - 330, SH / 2 - 120, SW / 2 + 330, SH / 2 + 110); }
         return;
     }
+    if (focus >= W_CLIENT0 && !strip_on && client_raw(focus)) return;   /* (a game: it gets the keys themselves, client_rawkey) */
     /* shortcuts, wherever the keys go */
     if (focus >= W_CLIENT0 && !strip_on && (c == 6 || c == 22)) { client_key(focus, c); return; }      /* Ctrl+F, Ctrl+V: other programs' own */
     if (c == 0 || c == 6) { strip_on = 1; mn.on = 0; search(); say("atlas: strip\n"); redraw(); return; }   /* Ctrl+Space, Ctrl+F */
@@ -2078,7 +2079,9 @@ int main(int argc, char **argv)
             }
             for (int i = 0; i < n; i++) {
                 con_event_t *e = &((con_event_t *)buf)[i];
-                if (e->type == EV_KEY) key(e->code); else mouse(e);
+                if (e->type == EV_KEY) key(e->code);
+                else if (e->type == EV_RAWKEY) { if (mode == SESSION && !locked && !pr.on && !strip_on && focus >= W_CLIENT0) client_rawkey(focus, e->code); }
+                else mouse(e);
             }
             continue;
         }
@@ -2149,7 +2152,7 @@ int main(int argc, char **argv)
             if (mode == SESSION) settle();
             continue;
         }
-        if (m.w[0] >= ATLAS_WIN_OPEN && m.w[0] <= ATLAS_WIN_THEME) {   /* another program's window (client.c) */
+        if (m.w[0] >= ATLAS_WIN_OPEN && m.w[0] <= ATLAS_WIN_RAWKEYS) {   /* another program's window (client.c) */
             client_msg(from, &m, buf, mode == SESSION ? uid : -1);
             continue;
         }

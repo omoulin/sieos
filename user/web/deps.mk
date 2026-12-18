@@ -49,6 +49,23 @@ $(WKT)/bin/bison:
 	cd $(WKT)/src/bison-$(BISON_VER) && ./configure -q --prefix=$(CURDIR)/$(WKT) --disable-nls && $(MAKE) -s && $(MAKE) -s install
 	rm -rf $(WKT)/src/bison-$(BISON_VER)
 
+# GLib's own tools, run on the host while WebKit builds (glib-compile-resources,
+# glib-mkenums...): the same GLib release, built by the host's gcc with its few
+# libraries, static, in $(WKT)/glib; the same programs as Debian's libglib2.0-dev-bin
+HOSTGL    := $(CURDIR)/$(WKT)/glib
+HOSTGLENV  = PATH=$(CURDIR)/$(WKT)/bin:$$PATH PKG_CONFIG=$(PKGCONF) PKG_CONFIG_LIBDIR=$(HOSTGL)/lib/pkgconfig
+$(WKT)/bin/glib-compile-resources: | $(WB)/stamp/glib   # (the archives are there then)
+	rm -rf $(WKT)/src/glib $(HOSTGL) && mkdir -p $(WKT)/src/glib
+	cd $(WKT)/src/glib && for t in zlib-$(ZLIB_VER).tar.xz libffi-$(FFI_VER).tar.gz pcre2-$(PCRE2_VER).tar.bz2 glib-$(GLIB_VER).tar.xz; do tar xf $(CURDIR)/.hosttools/dl/$$t || exit 1; done
+	cd $(WKT)/src/glib/zlib-* && ./configure --static --prefix=$(HOSTGL) >/dev/null && $(MAKE) -s install >/dev/null
+	cd $(WKT)/src/glib/libffi-* && ./configure -q --prefix=$(HOSTGL) --libdir=$(HOSTGL)/lib --disable-shared --disable-docs --disable-multi-os-directory >/dev/null && $(MAKE) -s install >/dev/null
+	cd $(WKT)/src/glib/pcre2-* && ./configure -q --prefix=$(HOSTGL) --disable-shared >/dev/null && $(MAKE) -s install >/dev/null
+	cd $(WKT)/src/glib/glib-* && $(HOSTGLENV) $(MESON) setup _b --prefix=$(HOSTGL) --libdir=lib --buildtype=release -Ddefault_library=static \
+	    --wrap-mode=nofallback -Dtests=false -Dintrospection=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dnls=disabled >/dev/null && \
+	    $(HOSTGLENV) $(MESON) install -C _b >/dev/null
+	rm -rf $(WKT)/src/glib
+	cd $(WKT)/bin && ln -sf ../glib/bin/glib-* ../glib/bin/gdbus-codegen . && touch -h glib-compile-resources && ./glib-compile-resources --version
+
 # ---- the cross toolchain: compiler wrappers (clang for this processor, the
 # sysroot, compiler-rt's builtins and crtbegin/crtend, static, lld with the
 # segment layout SIEOS's loader wants), a CMake toolchain file, a Meson cross file

@@ -62,6 +62,8 @@ void client_title(int w, char *t, size_t cap);
 void client_info(int w, char *t, size_t cap);
 void client_draw(int w, int x0, int y0, int x1, int y1, int focused);
 void client_key(int w, int k);
+int  client_raw(int w);                                /* 1: it takes the keys themselves (a game) */
+void client_rawkey(int w, int k);
 void client_focus(int w, int in);
 int  client_pointer(int w, int x, int y, int buttons, int wheel);  /* 1: it was over (or held from) its insides */
 void client_closed(int w);                            /* the user closed it */

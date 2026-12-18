@@ -1,4 +1,6 @@
 SIEOS-REPO 1
+pkg doom 20261218 29353058 10510419 ca637e35653468abf330c77a125884eb5ebd7fb783d8eedea166dd46b0999389 doom-20261218.pkg Doom, with Freedoom's levels
 pkg python 20261218 394106 188096 7506e7ce0560454aa09176d3a16e6fd26249b72da4c9e1cd225d7786a490eaae python-20261218.pkg Python (MicroPython), with examples
 pkg scriptures 20261218 959124 552106 32008fdf88fa01296a1a8e72f5f6c15f76bf7bf6864dc6d32068a1e0e282a50a scriptures-20261218.pkg The scriptures reader (Gospel Library), with its fonts
+pkg web 20261218 92242358 34648303 708bb9053bc85ddf0488c0b83c3204f28dc8aee7404c353fb4f1d29a7a935ca8 web-20261218.pkg The web browser (WPE WebKit)
 end

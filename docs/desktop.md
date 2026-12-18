@@ -415,6 +415,10 @@ the screen, the look, the zoom, how round corners are, the text's size)
 and `ATW_THEME` tells every window when the user changes the zoom or the palette: the UI toolkit
 ([ui.md](ui.md)) draws its widgets with it, so a program's buttons and
 menus follow the look while its content keeps its own colours.
+A game asks for the keys themselves with
+`ATLAS_WIN_RAWKEYS`: each key pressed and released (`ATW_RAWKEY`, a
+scancode), no typed characters, and the desktop's shortcuts rest while its
+window has the keyboard, but for Super+L ([doom.md](doom.md)).
 
 ## Mail
 

@@ -30,7 +30,7 @@ typedef struct {
     int sw, sh;                         /* the size last told (ATW_SIZE) */
     long waiter;                        /* its ATLAS_WIN_EVENT, waiting (0: none) */
     atlas_event_t q[QMAX]; int nq;      /* events not yet taken */
-    int buttons, focus;
+    int buttons, focus, raw;            /* raw: it takes the keys themselves (ATLAS_WIN_RAWKEYS) */
 } client_t;
 static client_t cl[ATLAS_WIN_MAX];
 
@@ -106,6 +106,8 @@ void client_draw(int w, int x0, int y0, int x1, int y1, int focused)
 }
 
 void client_key(int w, int k) { client_t *c = of(w); if (c && alive(c)) post(c, ATW_KEY, k, 0, 0, 0); }
+int client_raw(int w) { client_t *c = of(w); return c && c->raw; }
+void client_rawkey(int w, int k) { client_t *c = of(w); if (c && c->raw && alive(c)) post(c, ATW_RAWKEY, k, 0, 0, 0); }
 void client_focus(int w, int in)
 {
     client_t *c = of(w);
@@ -224,6 +226,7 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         atlas_client_show(-1);                           /* (its tab redrawn) */
         break;
     }
+    case ATLAS_WIN_RAWKEYS: c->raw = m->w[2] == 1; break;
     case ATLAS_WIN_CLOSE:
         reply_val(from, 0);
         gone(c);

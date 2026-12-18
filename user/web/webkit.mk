@@ -30,7 +30,7 @@ WK_DEPS   := $(WEBDEPS:%=$(WB)/stamp/%)
 # unifdef, run on the host (WebKit's own copy would be built for SIEOS)
 $(WKT)/bin/unifdef: $(WB)/stamp/webkit-src
 	gcc -O2 -w -o $@ $(WB)/src/webkit/Source/ThirdParty/unifdef/unifdef.c
-$(WB)/stamp/webkit: $(WB)/stamp/webkit-src $(WK_DEPS) $(SYSROOT)/usr/lib/libc.a user/web/webkit.mk user/web/jsc.mk | $(WKT)/bin/unifdef
+$(WB)/stamp/webkit: $(WB)/stamp/webkit-src $(WK_DEPS) $(SYSROOT)/usr/lib/libc.a user/web/webkit.mk user/web/jsc.mk | $(WKT)/bin/unifdef $(WKT)/bin/glib-compile-resources
 	cd $(WB)/src/webkit && $(PKGENV) $(CMAKE) -G Ninja -DCMAKE_MAKE_PROGRAM=$(NINJA) -DCMAKE_TOOLCHAIN_FILE=$(CURDIR)/$(WB)/toolchain.cmake \
 	    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr -S . -B $(CURDIR)/$(WB)/build/webkit $(WK_OPTS) \
 	    -DCMAKE_CXX_STANDARD_LIBRARIES="$$($(PKGENV) $(PKGCONF) --static --libs $(WK_PKGS))" >$(CURDIR)/$(WB)/build/webkit.log

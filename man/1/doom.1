@@ -1,0 +1,61 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/doom/sieos.c
+.TH DOOM 1
+.SH NAME
+doom \- the game, in a window
+.SH SYNOPSIS
+.B doom
+.RB [ \-iwad
+.IR file ]
+.RI [ "engine option" ...]
+.SH DESCRIPTION
+.B doom
+is the
+.B Doom
+app of the desktop, from the add-on package
+.BR doom .
+It plays the game data that
+.B \-iwad
+names, else the first found in
+.B ~/doom
+and
+.BR ~ ,
+else Freedoom's, which comes with it. The engine's other options (a level to
+start at, the difficulty) are passed on to it.
+.PP
+While its window has the keyboard, the desktop's shortcuts rest, but for
+Super+L.
+.SS Keys
+.TP
+.B arrows
+walk and turn (Shift: run; Alt: sideways)
+.TP
+.BR , " and " .
+step left, right
+.TP
+.B Ctrl
+fire
+.TP
+.B Space
+open a door, push a switch
+.TP
+.BR 1 " .. " 7
+the weapons
+.TP
+.B Tab
+the map
+.TP
+.B Esc
+the menu
+.SH FILES
+.TP
+.B ~/.doom/
+settings and saved games
+.TP
+.B /lib/doom/freedoom1.wad
+Freedoom's game data
+.SH SEE ALSO
+.BR pkg (1),
+.BR atlas (4)
+.SH BUGS
+There is no music, no mouse and no network game.
