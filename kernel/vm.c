@@ -169,7 +169,7 @@ static void join(proc_t *p, uint64_t a, uint64_t b)
 /* Give back r's pages (p's own; a shared object's are only unmapped). */
 static void drop_pages(proc_t *p, region_t *r)
 {
-    for (uint64_t va = r->start; va < r->end && !r->shm; va += PAGE)   /* (count first: vm_unmap frees them) */
+    for (uint64_t va = arch_vm_next(p->as, r->start); va < r->end && !r->shm; va = arch_vm_next(p->as, va + PAGE))   /* (count first: vm_unmap frees them) */
         if (arch_uaddr(p->as, va, 3)) p->pages--;
     vm_unmap(p, r->start, r->end);
 }
@@ -250,6 +250,7 @@ long vm_mprotect(uint64_t addr, uint64_t size, uint64_t prot)
     uint64_t b = addr + size;
     spin_lock(&p->lock);
     long e = 0;
+    int any = 0;                                    /* (pages mapped again) */
     for (uint64_t at = addr; at < b && !e; ) {      /* all covered? */
         region_t *r = find(p, at);
         if (!r) e = -ENOMEM; else at = r->end;
@@ -258,12 +259,13 @@ long vm_mprotect(uint64_t addr, uint64_t size, uint64_t prot)
     for (region_t *r = p->regions; r && !e; r = r->next) {
         if (r->end <= addr || r->start >= b) continue;
         r->prot = prot;
-        for (uint64_t va = r->start; va < r->end; va += PAGE) {
-            uint64_t fl, pa = arch_uaddr(p->as, va, 3) ? arch_vm_unmap(p->as, va, &fl) : 0;
+        for (uint64_t va = arch_vm_next(p->as, r->start); va < r->end; va = arch_vm_next(p->as, va + PAGE)) {
+            uint64_t fl, pa = arch_vm_unmap(p->as, va, &fl);
+            any |= pa != 0;
             if (pa) vm_map(p->as, va, pa, vm_flags(prot) | (r->shm ? VM_DEV : 0));   /* (the same page: a table entry exists) */
         }
     }
-    if (!e) tlb_shootdown(p);
+    if (any) tlb_shootdown(p);
     join(p, addr, b);
     spin_unlock(&p->lock);
     return e;

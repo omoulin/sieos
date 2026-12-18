@@ -96,6 +96,7 @@ void *kmap(uint64_t pa, uint64_t size, uint64_t flags);   /* the kernel's own de
 uint64_t vm_new(void);
 int   vm_map(uint64_t as, uint64_t va, uint64_t pa, uint64_t flags);
 uint64_t arch_vm_unmap(uint64_t as, uint64_t va, uint64_t *flags);  /* -> the page's pa (0: none) */
+uint64_t arch_vm_next(uint64_t as, uint64_t va);          /* the first page from va on that has a table (so may be there) */
 void  arch_vm_free(uint64_t as, void (*leaf)(uint64_t pa, uint64_t flags));
 char *arch_uaddr(uint64_t as, uint64_t va, int write);   /* a user address, for the kernel */
 int64_t arch_rtc(void);                 /* the real-time clock: seconds since 1970 (UTC), or 0: none */

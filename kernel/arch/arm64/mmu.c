@@ -173,6 +173,19 @@ uint64_t arch_vm_unmap(uint64_t as, uint64_t va, uint64_t *flags)
     return old & D_ADDR;
 }
 
+/* What is reserved and never touched has no tables: its 2 MiB, 1 GiB or
+ * 512 GiB are passed over at once. */
+uint64_t arch_vm_next(uint64_t as, uint64_t va)
+{
+    for (int shift; va < USER_TOP;) {
+        uint64_t *t = P2V(as);
+        for (shift = 39; shift > 12 && t[va >> shift & 511] & D_VALID; shift -= 9) t = P2V(t[va >> shift & 511] & D_ADDR);
+        if (shift == 12) break;
+        va = ((va >> shift) + 1) << shift;
+    }
+    return va;
+}
+
 /* Free an address space's tables; each user page goes to leaf(). */
 static void free_table(uint64_t pa, int level, void (*leaf)(uint64_t, uint64_t))
 {

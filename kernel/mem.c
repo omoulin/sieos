@@ -223,13 +223,14 @@ void kfree(void *p)
 void vm_unmap(proc_t *p, uint64_t va, uint64_t end)
 {
     uint64_t batch[32];
-    while (va < end) {
-        int n = 0;
-        for (; va < end && n < 32; va += PAGE) {
+    for (va = arch_vm_next(p->as, va); va < end; ) {
+        int n = 0, any = 0;
+        for (; va < end && n < 32; va = arch_vm_next(p->as, va + PAGE)) {
             uint64_t flags, pa = arch_vm_unmap(p->as, va, &flags);
+            any |= pa != 0;
             if (pa && !(flags & VM_DEV)) batch[n++] = pa;
         }
-        tlb_shootdown(p);
+        if (any) tlb_shootdown(p);                     /* (no page was there: nothing to forget) */
         for (int i = 0; i < n; i++) page_free(batch[i], 1);
     }
 }
