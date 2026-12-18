@@ -1,0 +1,4 @@
+SIEOS-REPO 1
+pkg python 20261218 394106 188096 7506e7ce0560454aa09176d3a16e6fd26249b72da4c9e1cd225d7786a490eaae python-20261218.pkg Python (MicroPython), with examples
+pkg scriptures 20261218 959124 552106 32008fdf88fa01296a1a8e72f5f6c15f76bf7bf6864dc6d32068a1e0e282a50a scriptures-20261218.pkg The scriptures reader (Gospel Library), with its fonts
+end

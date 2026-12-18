@@ -515,7 +515,7 @@ static void not_found(const char *name, int bare)
     if (p && *p) {
         char *e = strchr(p + n + 1, '\n');
         if (e) *e = 0;
-        printf("%s: not installed: it comes with the add-on package %s (pkg install FILE|URL)\n", name, p + n + 1);
+        printf("%s: not installed: it comes with the add-on package %s (pkg install %s)\n", name, p + n + 1, p + n + 1);
     } else printf("%s: unknown command (try 'help')\n", name);
     free(t);
 }

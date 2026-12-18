@@ -9,7 +9,8 @@ chapters open at once in tabs, and notes synced with a Church Account
 in the sia strip and the Deskbar's menu), a window of the desktop's own
 kind, drawn in the desktop's colours (glass's, as a window shows them). With its fonts it
 is 941 KiB, so it is an add-on package ([packages.md](packages.md)):
-`make pkg-scriptures`, then `pkg install scriptures.pkg`, or
+`make pkg-scriptures`, then `pkg install scriptures.pkg` (or `pkg install scriptures`, from the
+repository), or
 `make usb PKGS=scriptures`.
 
 ![Genesis 1 with a highlight and a note, the library on the left](screens/scriptures.png)

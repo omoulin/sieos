@@ -1011,27 +1011,43 @@ PKGMODEL ?= $(if $(filter arm64,$(ARCH)),$(PIMODEL),$(MODEL))
 PY_EXAMPLES := $(wildcard user/python/examples/*.py)
 $(PKGDIR)/python.pkg: $(B)/python.elf user/python/python.app $(PY_EXAMPLES) tools/pkg.py
 	@mkdir -p $(@D)
-	$(PKG) build $@ python $(PKGVER) --dir /src/python --file $(B)/python.elf /bin/python 755 \
+	$(PKG) build $@ python $(PKGVER) --summary "Python (MicroPython), with examples" --dir /src/python --file $(B)/python.elf /bin/python 755 \
 	    --file user/python/python.app /etc/apps/python.app 644 $(foreach f,$(PY_EXAMPLES),--file $(f) /src/python/$(notdir $(f)) 644)
 $(PKGDIR)/scriptures.pkg: $(B)/scriptures.elf $(SCR_FONTS) user/scriptures/scriptures.app tools/pkg.py
 	@mkdir -p $(@D)
-	$(PKG) build $@ scriptures $(PKGVER) --file $(B)/scriptures.elf /bin/scriptures 755 \
+	$(PKG) build $@ scriptures $(PKGVER) --summary "The scriptures reader (Gospel Library), with its fonts" --file $(B)/scriptures.elf /bin/scriptures 755 \
 	    $(foreach f,$(SCR_FONTS),--file $(f) /lib/fonts/$(notdir $(f)) 644) --file user/scriptures/scriptures.app /etc/apps/scriptures.app 644
 # web: /bin/web, WebKit's process names linked to it, the fonts, their
 # configuration, the MIME types of local files, the toolbar, Web.app
 $(PKGDIR)/web.pkg: $(WB)/web $(WEB_BASE) $(WEB_DATA) user/web/web.app tools/pkg.py
 	@mkdir -p $(@D)
-	$(PKG) build $@ web $(PKGVER) $(foreach d,/usr /usr/libexec $(WK_EXEC) /usr/share /usr/share/mime /lib/web /etc/fonts,--dir $(d)) \
+	$(PKG) build $@ web $(PKGVER) --summary "The web browser (WPE WebKit)" $(foreach d,/usr /usr/libexec $(WK_EXEC) /usr/share /usr/share/mime /lib/web /etc/fonts,--dir $(d)) \
 	    --file $(WB)/web.strip /bin/web 755 $(foreach p,WPEWebProcess WPENetworkProcess,--link /bin/web $(WK_EXEC)/$(p)) \
 	    $$(for f in $(WB)/fonts/*.ttf; do echo --file $$f /lib/fonts/$${f##*/} 644; done) \
 	    --file user/web/fonts.conf /etc/fonts/fonts.conf 644 --file user/web/mime-globs2 /usr/share/mime/globs2 644 \
 	    $(foreach f,$(WEB_DATA),--file $(f) /lib/web/$(notdir $(f)) 644) --file user/web/web.app /etc/apps/web.app 644
 $(PKGDIR)/model.pkg: models/$(PKGMODEL) tools/pkg.py
 	@mkdir -p $(@D)
-	$(PKG) build $@ model $(PKGVER) --dir /models --file models/$(PKGMODEL) /models/$(PKGMODEL) 644
+	$(PKG) build $@ model $(PKGVER) --summary "The assistant's language model" --dir /models --file models/$(PKGMODEL) /models/$(PKGMODEL) 644
 pkg-%: $(PKGDIR)/%.pkg
 	@$(PKG) show $< | sed -n 's/^\(name\|version\|size\) //p' | tr '\n' ' '; echo "-> $<, $$(du -k $< | cut -f1) KiB"
 # pkg-disk: the packages PKGS onto $(B)/disk.img (make first; never while QEMU runs on it)
 pkg-disk: $(B)/disk.img $(PKGFILES)
 	$(PKG) install $(B)/host/siefs $(B)/disk.img $(PKGFILES)
 .PHONY: pkg-disk
+
+# repo: the packages published in repo/ARCH with their index, both architectures:
+# the folder to put on the web server as https://www.sieos.org/repo, where
+# pkg search, install NAME and upgrade look. Unchanged packages keep their
+# version. REPOPKGS: which (web too once WebKit is built; what is in repo/ stays)
+REPOPKGS ?= python scriptures $(if $(wildcard $(WB)/web),web)
+repo:
+	$(MAKE) ARCH=x86_64 repo-arch
+	$(MAKE) ARCH=arm64 repo-arch
+repo-arch: $(foreach p,$(REPOPKGS),$(PKGDIR)/$(p).pkg)
+	$(PKG) repo repo/$(ARCH) $^
+# repo-test: pkg against a copy of repo/ on the host's web server (tools/repotest.py)
+repo-test: all
+	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
+	python3 tools/repotest.py $(SMP) $(B)/test.img repo/$(ARCH) $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) -display none -vga none -serial stdio
+.PHONY: repo repo-arch repo-test

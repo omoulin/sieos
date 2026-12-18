@@ -222,6 +222,7 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make usb` / `run-usb` / `usb-test` | a USB key image for UEFI PCs / it in QEMU (OVMF) / its test |
 | `make model` | copy the assistant's model to the disk (`MODEL=` another file of `models/`) |
 | `make newdisk` | a fresh disk (your files on it are lost) |
+| `make repo` | publish the add-on packages in `repo/`, the folder served as https://www.sieos.org/repo ([docs/packages.md](docs/packages.md)) |
 | `make pkg-web` / `pkg-python` / `pkg-scriptures` / `pkg-model` | an add-on package in `build/pkg` ([docs/packages.md](docs/packages.md)); `PKGS="web python"` installs them on `usb`, `sdcard`, `newdisk` |
 | `make budget` | the size of each part against its limit ([docs/budgets.md](docs/budgets.md)); every build checks it |
 | `make clean` / `distclean` | remove the build (keeping your disk) / everything |
@@ -237,6 +238,7 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make sia-mem-test` | the assistant's memory ([docs/sia.md](docs/sia.md)) |
 | `make net-test` / `net-crypto-test` | the network end to end / its crypto against official vectors |
 | `make ssh-test` | ssh and sshd against OpenSSH, both ways |
+| `make repo-test` | the package repository: `pkg search`, `install NAME`, `upgrade`, damaged packages refused |
 | `make py-test` | `/bin/python`: its package (`pkg install` from a URL and a file, a damaged one refused, `pkg remove`), `-c`, scripts, files, modules, the prompt, sockets and TLS |
 | `make mail-test` | Mail (the window and `/bin/mail`) against IMAP, POP3 and SMTP servers on the host, over TLS |
 | `make pi4-test` | (ARCH=arm64) the boot and crash test on QEMU's Pi 4 |

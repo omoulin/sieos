@@ -21,13 +21,63 @@ a package that is not installed says which package it is in
 (`/etc/pkg.cmds`):
 
     $ python
-    python: not installed: it comes with the add-on package python (pkg install FILE|URL)
+    python: not installed: it comes with the add-on package python (pkg install python)
 
 and `sia` without a model names the `model` package.
+
+## The repository
+
+Packages are published at **https://www.sieos.org/repo**, one folder for
+each architecture. On SIEOS:
+
+```sh
+pkg search              # what the repository has (pkg search browser: those with that word)
+pkg install python      # by name, as root
+pkg upgrade             # every installed package it has a newer version of (pkg upgrade python: one)
+```
+
+The folder `repo/` of the source is that site folder, as it is served:
+
+    repo/x86_64/packages.txt               the index
+    repo/x86_64/python-20261218.pkg        a package, compressed (the format below)
+    repo/arm64/...
+
+```sh
+make repo                       # publish into repo/, both architectures (python, scriptures; web once WebKit is built)
+make REPOPKGS=python repo       # only that one (what else is in repo/ stays)
+rsync -av --delete-after repo/ HOST:SITE/repo/    # then put it on the web server
+```
+
+`make repo` (`tools/pkg.py repo`) compares each package with the published
+one: the same content keeps its version and file, so nothing is downloaded
+again for nothing; other content replaces it, under a higher version
+(`20261218.1` when the day's is taken). It checks every package in the
+folder, then writes the index:
+
+    SIEOS-REPO 1
+    pkg NAME VERSION SIZE FILESIZE SHA256 FILE SUMMARY
+    end
+
+`SIZE` is what it installs, `FILESIZE` and `SHA256` the package file's.
+`pkg` fetches the index each time (nothing is cached) over HTTPS, the
+server's certificate checked, and refuses a package whose SHA-256 is not the
+index's. The packages are not signed: whoever can write to the web server
+decides what is installed. Over an older version, the new package is
+downloaded whole and checked before the old one is removed: a failed
+download leaves the old one working. Versions are compared number by
+number; `pkg` never goes back to an older one by itself.
+
+`/etc/pkg.conf` names another repository (a mirror, one's own), in one line:
+
+    repo https://host/path
+
+`model` is not published: GitHub refuses files over 100 MB. It is installed
+from a file, or put on the disk by `make` (below).
 
 ## Making and installing them
 
 ```sh
+make repo                          # publish them (above)
 make pkg-python                    # build/pkg/python.pkg (also pkg-web, pkg-scriptures, pkg-model)
 make usb PKGS="web python"         # a USB key with those packages installed (also sdcard, newdisk)
 make PKGS=web pkg-disk             # onto the existing build/disk.img (never while QEMU runs on it)
@@ -42,14 +92,15 @@ The old switches still work: `WEB=1` is `PKGS=web`, `USBMODEL=1` and
 On SIEOS, root uses `/bin/pkg`:
 
 ```sh
+pkg install python                       # from the repository
 pkg install /tmp/python.pkg              # from a file
 pkg install https://host/pkg/web.pkg     # or downloaded (http:// or https://, user/lib/http.c)
 pkg list                                 # name, version, size of each installed package
 pkg remove web                           # exactly what it installed
 ```
 
-`pkg install` reads the package as it arrives (a download is not stored
-first), checks each file's SHA-256 against the manifest, and if anything
+A first `pkg install` reads the package as it arrives (a download is not
+stored first), checks each file's SHA-256 against the manifest, and if anything
 is wrong (a damaged or cut-short package, a file it cannot write) removes
 what it had written: nothing is left half-installed. It refuses to replace
 a file of the base system. Installing a package already there replaces the
@@ -65,13 +116,15 @@ then the files' data:
     name python
     version 20261018
     size 394106
+    summary Python (MicroPython), with examples
     dir /src/python
     file 755 392560 d47f5454...a802 /bin/python
     file 644 182 366c4a72...a774 /etc/apps/python.app
     link /bin/web /usr/libexec/wpe-webkit-2.0/WPEWebProcess
     end
 
-`size` is the bytes it installs; `dir` lines are made if missing; each
+`size` is the bytes it installs; `summary`, optional, the line `pkg search`
+shows; `dir` lines are made if missing; each
 `file` gives its mode, size, SHA-256 and path; `link` a symbolic link.
 Then each file's data in the manifest's order, in pieces of 1 MiB (the
 last one shorter), each with a 4-byte little-endian header: its stored
@@ -84,6 +137,13 @@ with only the `dir` lines of the directories it made. `pkg remove` undoes
 the record, last line first: its files and links, then those directories
 if they are empty. A file two packages carry (the fonts `web` and
 `scriptures` share) stays until the last of them goes.
+
+## Tests
+
+`make repo-test` (`tools/repotest.py`) serves a copy of `repo/` from the
+host and runs `pkg` on SIEOS against it: search, install by name, upgrade,
+damaged, swapped and cut-short packages, a cut-short index. `make py-test`
+installs from a URL and a file.
 
 ## Sizes
 

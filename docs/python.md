@@ -6,7 +6,7 @@ Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 language in a small interpreter, with a SIEOS port in `user/python`. It is
 phase 1 of [python-plan.md](python-plan.md); CPython is for later. It is
 an add-on package, not in the base system ([packages.md](packages.md)):
-`make pkg-python`, then `pkg install python.pkg` on SIEOS, or
+`make pkg-python`, then `pkg install python.pkg` on SIEOS (or `pkg install python`, from the repository), or
 `make usb PKGS=python`.
 
 ```sh

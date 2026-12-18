@@ -4,15 +4,25 @@
  * package file, made by the build (make pkg-web...; tools/pkg.py says the
  * format: a manifest, then the files' data in zlib pieces).
  *
- *   pkg install FILE|URL   install a package (a file, or http(s)://...):
+ *   pkg search [WORD]      the repository's packages (all, or those with WORD)
+ *   pkg install NAME       install a package from the repository
+ *   pkg install FILE|URL   ... or from a file, or http(s)://...:
  *                          each file's SHA-256 checked against the manifest;
  *                          what it replaces of an older version goes first
+ *   pkg upgrade [NAME]     the installed packages (or one) that the
+ *                          repository has a newer version of
  *   pkg remove NAME        remove exactly what it installed
  *   pkg list               the installed packages
  *
  * What a package installed is recorded in /etc/pkg/NAME (its manifest, with
  * the directories it made). A file two packages carry (a font) stays until
- * the last one goes. Root only, but list.
+ * the last one goes. Root only, but list and search.
+ *
+ * The repository is a folder on a web server, https://www.sieos.org/repo
+ * (or the "repo URL" line of /etc/pkg.conf): ARCH/packages.txt, its index,
+ * and the package files it names, each with its size and SHA-256 (made by
+ * make repo). HTTPS says the index is the right one, the index that each
+ * package is.
  *
  * Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
  */
@@ -23,6 +33,14 @@
 #define PIECE  (1 << 20)
 #define MAXMAN (64 << 10)
 #define REC    "/etc/pkg/"
+#define CONF   "/etc/pkg.conf"
+#define NEWPKG "/etc/pkg.new"                       /* an upgrade, downloaded whole before the old version goes */
+#define REPO   "https://www.sieos.org/repo"
+#ifdef __aarch64__
+#define ARCH   "arm64"
+#else
+#define ARCH   "x86_64"
+#endif
 
 /* ---- the package's bytes: a file, or an HTTP(S) response's body */
 static http_t http;
@@ -30,15 +48,51 @@ static long fh = -1;
 static uint64_t foff;
 static uint8_t rb[32768];
 static size_t rpos, rlen;
+static sha_t psha;                                  /* of all its bytes read so far */
+
+static long more(void)                              /* the next bytes, into rb -> how many, 0 at the end, < 0 */
+{
+    long r = fh >= 0 ? fs_read(fh, foff, rb, sizeof rb) : http_read(&http, rb, sizeof rb);
+    rpos = rlen = 0;
+    if (r <= 0) return r;
+    sha_update(&psha, rb, (size_t)r);
+    foff += (uint64_t)r; rlen = (size_t)r;
+    return r;
+}
+
+static int src_open(const char *src)                /* a path or a URL -> 0, or 1 (said why) */
+{
+    foff = 0; rpos = rlen = 0; fh = -1;
+    sha_init(&psha, SHA256);
+    if (!memcmp(src, "http://", 7) || !memcmp(src, "https://", 8)) {
+        long e = http_request(&http, "GET", src, 0, 0, 0, 0, 0);
+        if (e >= 0 && http.status == 200) return 0;
+        if (e < 0) printf("pkg: %s: %s\n", src, net_strerror(e));
+        else { printf("pkg: %s: %s (HTTP status %d)\n", src, http.status == 404 ? "not found" : "refused", http.status); http_close(&http); }
+        return 1;
+    }
+    if ((fh = fs_open(src, FS_RDONLY, 0)) < 0) { printf("pkg: %s: cannot read\n", src); return 1; }
+    return 0;
+}
+
+static void src_close(void)
+{
+    if (fh >= 0) fs_close(fh); else http_close(&http);
+    fh = -1;
+}
+
+static void hexsha(sha_t *s, char hex[65])
+{
+    uint8_t d[32];
+    sha_final(s, d);
+    for (int i = 0; i < 32; i++) { hex[2 * i] = "0123456789abcdef"[d[i] >> 4]; hex[2 * i + 1] = "0123456789abcdef"[d[i] & 15]; }
+    hex[64] = 0;
+}
 
 static int get(void *out, size_t n)                 /* exactly n bytes -> 0, or -1 */
 {
     for (uint8_t *o = out; n; ) {
-        if (rpos == rlen) {
-            long r = fh >= 0 ? fs_read(fh, foff, rb, sizeof rb) : http_read(&http, rb, sizeof rb);
-            if (r <= 0) return -1;
-            foff += (uint64_t)r; rpos = 0; rlen = (size_t)r;
-        }
+        if (rpos == rlen && more() <= 0) return -1;
         size_t k = rlen - rpos < n ? rlen - rpos : n;
         memcpy(o, rb + rpos, k);
         rpos += k; o += k; n -= k;
@@ -165,22 +219,26 @@ static long put_file(const char *path, int mode, uint64_t size, const char *sha)
         off += n;
     }
     fs_close(h);
-    uint8_t d[32];
     char hex[65];
-    sha_final(&s, d);
-    for (int i = 0; i < 32; i++) { hex[2 * i] = "0123456789abcdef"[d[i] >> 4]; hex[2 * i + 1] = "0123456789abcdef"[d[i] & 15]; }
-    hex[64] = 0;
+    hexsha(&s, hex);
     if (!e && strcmp(hex, sha)) e = BADSHA;
     if (!e) fs_chmod(path, mode);
     return e;
 }
 
-static int install(const char *src)
+/* The rest of the package read: is its SHA-256 the index's? */
+static int whole(const char *sha)
 {
-    if (!memcmp(src, "http://", 7) || !memcmp(src, "https://", 8)) {
-        long e = http_request(&http, "GET", src, 0, 0, 0, 0, 0);
-        if (e < 0 || http.status != 200) { printf("pkg: %s: %s\n", src, e < 0 ? net_strerror(e) : "not found"); return 1; }
-    } else if ((fh = fs_open(src, FS_RDONLY, 0)) < 0) { printf("pkg: %s: cannot read\n", src); return 1; }
+    char hex[65];
+    long r;
+    while ((r = more()) > 0) ;
+    hexsha(&psha, hex);
+    return !r && !strcmp(hex, sha);
+}
+
+/* Install the open package; sha: the whole file's, from the index (or 0) */
+static int install_open(const char *src, const char *sha)
+{
     /* the manifest: lines up to "end" */
     static char man[MAXMAN + 1], rec[MAXMAN + 1], name[64], ver[32], tmp[MAXMAN + 1];
     size_t n = 0, rn = 0, ln = 0;
@@ -238,7 +296,7 @@ static int install(const char *src)
         }
         if (keep) { rn += strlcpy(rec + rn, l, sizeof rec - rn - 1); rec[rn++] = '\n'; rec[rn] = 0; }
     }
-    if (fh >= 0) fs_close(fh); else http_close(&http);
+    if (!err && sha && !whole(sha)) { err = BADSHA; printf("pkg: %s: not the package the repository's index names (bad SHA-256)\n", name); }
     if (err) { undo(rec, name); printf("pkg: %s not installed\n", name); return 1; }
     char path[300];
     strlcpy(path, REC, sizeof path); strlcpy(path + sizeof REC - 1, name, sizeof path - sizeof REC + 1);
@@ -252,6 +310,165 @@ static int install(const char *src)
     fs_close(h);
     printf("pkg: %s %s installed: %lu files, %lu KiB\n", name, ver, files, bytes >> 10);
     return 0;
+}
+
+static int install(const char *src, const char *sha)
+{
+    if (src_open(src)) return 1;
+    int r = install_open(src, sha);
+    src_close();
+    return r;
+}
+
+/* ---- the repository: its index, "pkg NAME VERSION SIZE FILESIZE SHA256 FILE SUMMARY" lines */
+typedef struct { char *name, *ver, *size, *fsize, *sha, *file, *sum; } entry_t;
+static entry_t ent[512];
+static int nent;
+static char repo[256];
+
+static int repo_load(void)                          /* -> 0, or 1 (said why) */
+{
+    static char idx[4 * MAXMAN + 1];
+    char url[400];
+    char *c = slurp(CONF);
+    if (!c || !field(c, "repo", repo, sizeof repo)[0]) strlcpy(repo, REPO, sizeof repo);
+    free(c);
+    size_t n = strlen(repo);
+    while (n && repo[n - 1] == '/') repo[--n] = 0;
+    strlcpy(url, repo, sizeof url); strlcpy(url + n, "/" ARCH "/packages.txt", sizeof url - n);
+    if (src_open(url)) return 1;
+    long r;
+    for (n = 0; (r = more()) > 0 && n + (size_t)r < sizeof idx; n += (size_t)r) memcpy(idx + n, rb, (size_t)r);
+    src_close();
+    idx[n] = 0;
+    if (r || memcmp(idx, "SIEOS-REPO 1\n", 13) || n < 17 || memcmp(idx + n - 4, "end\n", 4)) {
+        printf("pkg: %s: not a repository's index, or cut short\n", url);
+        return 1;
+    }
+    nent = 0;
+    for (char *l = idx, *e; (e = strchr(l, '\n')) && nent < (int)(sizeof ent / sizeof *ent); l = e + 1) {
+        *e = 0;
+        char *p = l;
+        if (strcmp(word(&p), "pkg")) continue;
+        entry_t *t = &ent[nent];
+        t->name = word(&p); t->ver = word(&p); t->size = word(&p); t->fsize = word(&p); t->sha = word(&p); t->file = word(&p); t->sum = p;
+        if (t->name[0] && strlen(t->sha) == 64 && t->file[0] && !strchr(t->name, '/') && !strchr(t->file, '/')) nent++;
+    }
+    return 0;
+}
+
+static int vercmp(const char *a, const char *b)     /* by their numbers, in order: 20261018 < 20261218 < 20261218.1 */
+{
+    while (*a || *b) {
+        uint64_t x = 0, y = 0;
+        while (*a && (*a < '0' || *a > '9')) a++;
+        while (*b && (*b < '0' || *b > '9')) b++;
+        for (; *a >= '0' && *a <= '9'; a++) x = x * 10 + (uint64_t)(*a - '0');
+        for (; *b >= '0' && *b <= '9'; b++) y = y * 10 + (uint64_t)(*b - '0');
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
+static int installed(const char *name, char *ver, size_t n)   /* -> 1 and its version, or 0 */
+{
+    char rec[300];
+    strlcpy(rec, REC, sizeof rec); strlcpy(rec + sizeof REC - 1, name, sizeof rec - sizeof REC + 1);
+    char *m = strchr(name, '/') ? 0 : slurp(rec);
+    ver[0] = 0;
+    if (!m) return 0;
+    field(m, "version", ver, n);
+    free(m);
+    return 1;
+}
+
+/* A package of the index. A first install reads it as it arrives; over an
+ * older version it is downloaded and checked whole first, so a connection
+ * that fails leaves the old version working. */
+static int fetch(const entry_t *t, int have)
+{
+    char url[600];
+    size_t n = strlcpy(url, repo, sizeof url);
+    n += strlcpy(url + n, "/" ARCH "/", sizeof url - n);
+    strlcpy(url + n, t->file, sizeof url - n);
+    if (!have) return install(url, t->sha);
+    if (src_open(url)) return 1;
+    fs_unlink(NEWPKG);
+    long h = fs_open(NEWPKG, FS_WRONLY | FS_CREAT | FS_TRUNC, 0600), r = 0, w = h;
+    uint64_t off = 0;
+    while (w >= 0 && (r = more()) > 0)
+        for (size_t o = 0; o < rlen && w >= 0; o += (size_t)w, off += (uint64_t)w)
+            if (!(w = fs_write(h, off, rb + o, rlen - o < FS_MAX ? rlen - o : FS_MAX))) w = -EIO;
+    if (h >= 0) fs_close(h);
+    int bad = 1;
+    if (w < 0) printf("pkg: %s: cannot write it\n", NEWPKG);
+    else if (r < 0 || !whole(t->sha)) printf("pkg: %s: cut short, or not the package the index names (bad SHA-256)\n", url);
+    else bad = 0;
+    src_close();
+    if (bad) printf("pkg: %s: the version installed is kept\n", t->name);
+    else bad = install(NEWPKG, 0);
+    fs_unlink(NEWPKG);
+    return bad;
+}
+
+static int from_repo(const char *name)
+{
+    char ver[32];
+    if (repo_load()) return 1;
+    for (int i = 0; i < nent; i++)
+        if (!strcmp(ent[i].name, name)) {
+            int have = installed(name, ver, sizeof ver);
+            if (have && vercmp(ver, ent[i].ver) >= 0) { printf("pkg: %s %s is already installed, the newest\n", name, ver); return 0; }
+            return fetch(&ent[i], have);
+        }
+    printf("pkg: %s: not in the repository %s (pkg search lists it; a file: ./%s)\n", name, repo, name);
+    return 1;
+}
+
+static int upgrade(const char *name)                /* (0: all) */
+{
+    char ver[32];
+    int bad = 0, done = 0, seen = 0;
+    if (name && !installed(name, ver, sizeof ver)) { printf("pkg: %s is not installed\n", name); return 1; }
+    if (repo_load()) return 1;
+    for (int i = 0; i < nent; i++) {
+        if ((name && strcmp(ent[i].name, name)) || !installed(ent[i].name, ver, sizeof ver)) continue;
+        seen = 1;
+        if (vercmp(ver, ent[i].ver) >= 0) continue;
+        printf("pkg: %s %s -> %s\n", ent[i].name, ver, ent[i].ver);
+        if (fetch(&ent[i], 1)) bad = 1; else done++;
+    }
+    if (name && !seen) { printf("pkg: %s: not in the repository %s\n", name, repo); return 1; }
+    if (!bad && !done) printf("pkg: nothing to upgrade\n");
+    return bad;
+}
+
+static int has(const char *s, const char *w)        /* w in s, whatever the case */
+{
+    for (; *s; s++) {
+        size_t i = 0;
+        while (w[i] && s[i] && (s[i] | 32) == (w[i] | 32)) i++;
+        if (!w[i]) return 1;
+    }
+    return !*w;
+}
+
+static int search(const char *w)
+{
+    char ver[32];
+    int any = 0;
+    if (repo_load()) return 1;
+    for (int i = 0; i < nent; i++) {
+        entry_t *t = &ent[i];
+        if (!has(t->name, w) && !has(t->sum, w)) continue;
+        int have = installed(t->name, ver, sizeof ver);
+        long k = strnum(t->fsize);
+        printf("%-14s %-12s %8ld KiB  %s%s\n", t->name, t->ver, k > 0 ? (k + 1023) >> 10 : 0, t->sum,
+               !have ? "" : vercmp(ver, t->ver) < 0 ? " [older one installed]" : " [installed]");
+        any = 1;
+    }
+    if (!any) printf("pkg: nothing found in %s\n", repo);
+    return !any;
 }
 
 static int list(void)
@@ -283,10 +500,15 @@ int main(int argc, char **argv)
     mk_ident_t me;
     sys_ident(0, &me);
     if (argc == 2 && !strcmp(argv[1], "list")) return list();
-    if (argc != 3 || (strcmp(argv[1], "install") && strcmp(argv[1], "remove"))) {
-        printf("usage: pkg install FILE|URL, pkg remove NAME, pkg list\n");
+    if ((argc == 2 || argc == 3) && !strcmp(argv[1], "search")) return search(argc == 3 ? argv[2] : "");
+    int up = (argc == 2 || argc == 3) && !strcmp(argv[1], "upgrade");
+    if (!up && (argc != 3 || (strcmp(argv[1], "install") && strcmp(argv[1], "remove")))) {
+        printf("usage: pkg search [WORD], pkg install NAME|FILE|URL, pkg upgrade [NAME],\n       pkg remove NAME, pkg list\n");
         return 2;
     }
     if (me.uid) { printf("pkg: only root installs and removes packages\n"); return 1; }
-    return argv[1][0] == 'i' ? install(argv[2]) : remove(argv[2], 0);
+    if (up) return upgrade(argc == 3 ? argv[2] : 0);
+    if (argv[1][0] == 'r') return remove(argv[2], 0);
+    size_t n = strlen(argv[2]);                     /* (a path or a URL has a /, a file ends in .pkg; else a name) */
+    return strchr(argv[2], '/') || (n > 4 && !strcmp(argv[2] + n - 4, ".pkg")) ? install(argv[2], 0) : from_repo(argv[2]);
 }

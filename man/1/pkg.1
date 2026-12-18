@@ -1,18 +1,68 @@
 .\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
-.\" TODO: write from user/pkg once merged
+.\" source: user/pkg/pkg.c
 .TH PKG 1
 .SH NAME
-pkg \- add-on packages (TODO)
+pkg \- add-on packages
 .SH SYNOPSIS
-.B pkg
-.I ...
+.B pkg search
+.RI [ word ]
+.br
+.B pkg install
+.IR name | file | url
+.br
+.B pkg upgrade
+.RI [ name ]
+.br
+.B pkg remove
+.I name
+.br
+.B pkg list
 .SH DESCRIPTION
 .B pkg
-adds and removes add-on packages. It is being written; this page is a
-stub.
+adds and removes what is not in the base system: Python, Scriptures, the
+browser. Only root installs, upgrades and removes.
+.TP
+.B search
+The packages of the repository, or those with
+.I word
+in their name or summary: version, size of the download, summary, and
+whether it is installed.
+.TP
+.B install
+A package by its name, from the repository; or from a
+.I file
+(a path with a /, or a name ending in .pkg); or from an http:// or https://
+.IR url .
+What it would overwrite must come from a package. If anything is wrong,
+what it had written is removed.
+.TP
+.B upgrade
+Every installed package the repository has a newer version of, or only
+.IR name .
+The new one is downloaded and checked before the old one is removed.
+.TP
+.B remove
+Exactly what the package installed. A file another package has too stays.
+.TP
+.B list
+The installed packages: version and size.
+.SH FILES
+.TP
+.I /etc/pkg.conf
+Another repository, in one line:
+.B repo
+.IR url .
+Without it, https://www.sieos.org/repo.
+.TP
+.I /etc/pkg/
+What each package installed.
+.TP
+.I /etc/pkg.cmds
+The commands of the packages: the shell names the package of one that is
+not installed.
+.SH EXIT STATUS
+0; 1 if it failed (or a search found nothing); 2 for a wrong command line.
 .SH SEE ALSO
-.BR install (8)
-.SH BUGS
-This page is to be written from
-.BR pkg 's
-usage once it is merged.
+.BR fetch (1),
+.BR python (1),
+.BR scriptures (1)
