@@ -74,6 +74,6 @@ gl-test: all $(PKGDIR)/gl.pkg $(GLB)/gltex
 	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
 	$(PKG) install $(B)/host/siefs $(B)/test.img $(PKGDIR)/gl.pkg
 	$(B)/host/siefs $(B)/test.img put $(GLB)/gltex /bin/gltex && $(B)/host/siefs $(B)/test.img chmod 755 /bin/gltex
-	python3 tools/gltest.py $(SMP) $(B)/screens $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) $(SCREEN) \
-	    $(if $(GPU3D),-device virtio-gpu-gl-pci -display egl-headless,-display none) -serial stdio
+	python3 tools/gltest.py $(SMP) $(B)/screens $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) $(CARD3D) $(SCREEN) \
+	    -display $(if $(GPU3D),egl-headless,none) -serial stdio
 .PHONY: gl gl-test

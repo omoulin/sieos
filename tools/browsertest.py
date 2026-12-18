@@ -15,7 +15,7 @@ Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 """
 import atexit, json, os, select, shutil, socket, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "webdeps"))
-import qserial, servers
+import qdesk, qserial, servers
 
 cpus, shots, image, cmdline = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
 os.makedirs(shots, exist_ok=True)
@@ -27,6 +27,7 @@ if os.path.exists(sock_path):
     os.unlink(sock_path)
 cmdline = [a.replace(image, copy) if a.startswith("file=") else a for a in cmdline]
 cmdline += ["-qmp", f"unix:{sock_path},server=on,wait=off"]
+vnc = qdesk.vnc_for(cmdline, shots)                 # (QEMU's 3D card: pictures through VNC)
 qemu = subprocess.Popen(cmdline, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 atexit.register(lambda: qemu.poll() is None and qemu.kill())
 full = b""
@@ -101,6 +102,8 @@ def click(x, y):
         time.sleep(0.05)
 
 def shot(name):
+    if vnc:
+        return qdesk.vnc_shot(vnc, os.path.join(shots, name + ".png"))
     ppm = os.path.join(shots, name + ".ppm")
     q("screendump", filename=ppm)
     q("screendump", filename=os.path.join(shots, name + ".png"), format="png")

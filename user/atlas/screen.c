@@ -14,6 +14,7 @@
  *                   frame buffer" (in the GPU's memory, not ours).
  *   Raspberry Pi 5  the frame buffer the firmware set up and describes in the
  *                   device tree ("simple-framebuffer"), at the size it chose.
+ *   QEMU's 3D card    on both, if the package "gl" is installed (card.c): first.
  *
  * Atlas draws a PW x PH picture: the size chosen in Settings
  * (/etc/display.conf; by default 1920 x 1080, the Intel display: its panel's)
@@ -33,7 +34,7 @@ static uint32_t pci(int dev, int reg) { return pci_read(dev << 11 | reg); }   /*
 static void dispi(int i, int v) { outw(0x1CE, i); outw(0x1CF, v); }
 int igfx_init(const mk_screen_t *g);
 
-int screen_init(screen_t *s)
+static int plain_init(screen_t *s)
 {
     /* Started by SIEOS's UEFI loader (a USB key): the screen the firmware
      * set up, at its size (2560 x 1600, 1920 x 1200...: Atlas lays out to
@@ -187,7 +188,7 @@ void screen_blank(int off) { (void)off; }
 int screen_hpd(void) { return -1; }
 void screen_plug(void) { }
 
-int screen_init(screen_t *s)
+static int plain_init(screen_t *s)
 {
     if (!PW) { PW = 1920; PH = 1080; }
     long size = dt ? 1 : sys_fdt(0, 0);                 /* (the device tree: read once) */
@@ -205,3 +206,12 @@ long rtc_seconds(void)
     return (long)r < 0 ? -1 : (long)(*r % 86400);
 }
 #endif
+
+int screen_init(screen_t *s)
+{
+    int any = !PW;
+    if (any) { PW = 1920; PH = 1080; }
+    if (!card_init()) { *s = (screen_t){ 0, PW, 0, 1, "3D card" }; return 0; }
+    if (any) PW = PH = 0;
+    return plain_init(s);
+}

@@ -144,3 +144,31 @@ libraries (a SIEOS program is one file); virgl without its Linux half. Part of S
     const struct build_id_note *note =
        build_id_find_nhdr_for_addr(virgl_disk_cache_create);
     assert(note);
+--- a/src/gallium/drivers/virgl/virgl_resource.c
++++ b/src/gallium/drivers/virgl/virgl_resource.c
+@@ -1116,3 +1116,8 @@
+          res->clean_mask &= ~(1 << level);
+    }
+ }
++
++/* SIEOS: the card's number for it (user/gl/virgl_sieos.c). */
++extern uint32_t virgl_sieos_number(struct virgl_hw_res *r);
++extern uint32_t virgl_sieos_name(struct pipe_resource *r);
++uint32_t virgl_sieos_name(struct pipe_resource *r) { return virgl_sieos_number(virgl_resource(r)->hw_res); }
+--- a/src/mesa/main/texobj.c
++++ b/src/mesa/main/texobj.c
+@@ -2402,3 +2402,14 @@
+ }
+ 
+ /*@}*/
++
++/* SIEOS: the number a texture has on QEMU's 3D card (mk/atlas.h,
++ * ATLAS_WIN_CARD); 0: none yet, or the processor draws. */
++extern uint32_t virgl_sieos_name(struct pipe_resource *r);
++extern uint32_t sieos_gl_texture(GLuint id);
++uint32_t sieos_gl_texture(GLuint id)
++{
++   GET_CURRENT_CONTEXT(ctx);
++   struct gl_texture_object *t = ctx ? _mesa_lookup_texture(ctx, id) : NULL;
++   return t && t->pt && !strncmp(ctx->screen->get_name(ctx->screen), "virgl", 5) ? virgl_sieos_name(t->pt) : 0;
++}

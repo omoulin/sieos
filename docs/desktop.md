@@ -293,6 +293,10 @@ program's window) took about 26.7 ms, against 13.0 to 14.7 ms for
 the four older looks (Phosphor, Amber 1984, Glass, BeOS) on the same
 machine.
 
+**QEMU's 3D card** (the package `gl`, `make GPU3D=1 run`): the picture
+goes to the card, which puts programs' OpenGL pictures in it by itself
+([gl.md](gl.md)).
+
 **Other programs' insides keep their own colours.** The look is atlas's
 own: its frames, tabs, strip, Deskbar, pointer and built-in windows
 (terminals, Files, Settings...). The insides of another program's window

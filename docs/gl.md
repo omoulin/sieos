@@ -11,10 +11,10 @@ repository).
 
 | `gldemo` at 1656 x 957, in QEMU on the PC | Pictures a second |
 |---|---|
-| x86-64, the processor | 16 |
-| x86-64, the 3D card (the PC's Intel graphics) | 31 |
+| x86-64, the processor | 24 |
+| x86-64, the 3D card (the PC's Intel graphics) | 167 |
 | arm64 (emulated), the processor | 1.2 |
-| arm64 (emulated), the 3D card | 6.6 |
+| arm64 (emulated), the 3D card | 110 |
 
 ![A cube drawn by shaders](screens/gl.png)
 
@@ -78,8 +78,10 @@ make PKGS=gl pkg-disk        # once, SIEOS not running: the package onto your di
 make GPU3D=1 run
 ```
 
-`GPU3D=1` adds a second card, `virtio-gpu-gl-pci` (QEMU built with OpenGL
-and virglrenderer; a window with `gl=on`). The desktop stays on the first.
+`GPU3D=1` gives QEMU a card with 3D, `virtio-vga-gl` (arm64:
+`virtio-gpu-gl-pci`; QEMU built with OpenGL and virglrenderer; a window
+with `gl=on`). With the package installed the **desktop is on it too**;
+without, on x86-64, the same card is a plain VGA.
 
     program: Mesa's virgl driver          makes the card's commands
        | port "gpu3d" (mk/gpu3d.h)        messages: commands, pixels
@@ -93,8 +95,28 @@ is a message here. `glwin_open` asks the server; with no 3D card, or
 if the program set `GALLIUM_DRIVER` to `softpipe`, the processor draws. A program without
 a window calls `glwin_card()` before its first EGL call to have the same choice.
 
-Each picture is still read back from the card for the desktop to show. A
-message holds 8 MiB of pixels; larger transfers go in pieces (but not
+**The screen.** atlas asks `vgpu` for it (`G3_SCREEN`) and sends what it
+draws as boxes of one picture (`G3_SHOW`, `user/atlas/card.c`). A program's
+picture stays on the card: `glwin_swap` copies it to one of two textures
+and gives atlas its number (`ATLAS_WIN_CARD`); atlas leaves a hole in its
+picture there, and `vgpu` has the card draw the windows, then the picture
+over them, so a menu or a shadow over an OpenGL window is as over any
+other. (Glass over one shows it blurred as it was when the glass was last
+drawn.) Only atlas, as root, may do this, and only with textures of the
+program whose window it is. If the card stops answering, atlas goes to
+another screen, and programs read their pictures back as on a machine
+without it.
+
+What it gives (x86-64, 1920 x 1080): an OpenGL window is shown 3 times as
+often, for the 12 ms its picture took to come back are gone; each change of
+the screen appears whole. The desktop's own drawing is the processor's
+still, and costs the same: a full screen takes 2 ms to draw and 2 to hand
+over, against 4 in video memory.
+
+QEMU cannot take a screenshot of such a card (`screendump`): the tests ask
+its VNC server, on a socket in their folder (`tools/qdesk.py`).
+
+A message holds 8 MiB of pixels; larger transfers go in pieces (but not
 compressed textures: one over 8 MiB is refused).
 
 ## Not yet: real cards

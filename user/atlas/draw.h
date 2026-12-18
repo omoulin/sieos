@@ -16,7 +16,7 @@ extern int SW, SH;                  /* the picture atlas lays out and draws in: 
 /* The screen (screen.c): where the SW x SH picture goes, the pitch
  * (pixels from one row to the next) and the colour order (swap: the
  * screen wants 0x00BBGGRR, Atlas draws 0x00RRGGBB). */
-typedef struct { uint32_t *fb; int pitch, swap, resizable; const char *name; } screen_t;
+typedef struct { uint32_t *fb; int pitch, swap, resizable; const char *name; } screen_t;   /* (fb 0: the 3D card, card.c) */
 int  screen_init(screen_t *s);      /* 0: ready, at SW x SH if the screen can take any size
                                        (resizable: QEMU's VGA and ramfb, the Pi 4's firmware);
                                        a firmware's fixed screen sets SW x SH itself. Called
@@ -60,6 +60,9 @@ void dl_image(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h);
                                        one after the other) stretched into the box; not copied: they must stay */
 void dl_client(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h, int raw);   /* the same; raw: another
                                        program's pixels, shown as they are (a shadow darkens them, nothing tints them) */
+void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, int w, int h, const uint32_t *small);   /* a program's
+                                       texture on the 3D card (card.c), shown there by the card, under what is drawn after
+                                       it; small: card_small's, what glass over it shows (not copied) */
 void dl_pic(int x0, int y0, int x1, int y1, const uint8_t *px, const uint32_t *pal, int w, int h);   /* w x h pixels,
                                        each an index into pal (0xAARRGGBB: A its opacity), smoothly scaled into the box */
 void dl_pointer(int x, int y);      /* where the mouse pointer is drawn (on top of everything) */
@@ -86,4 +89,17 @@ int  draw_night_get(void);
  * redraw everything (SW and SH change). */
 void draw_zoom(int z);
 int  draw_zoom_get(void);
+/* The 3D card has the screen (card.c, docs/gl.md): the picture goes to it, the
+ * programs' textures stay on it. */
+int  card_init(void);               /* it is there, with its driver, and has a screen of PW x PH -> 0 */
+int  card_on(void);
+int  card_lost(void);               /* it stopped answering, since the last call: another screen is needed */
+uint32_t *card_px(void);            /* where the pixels of the box to show go, its rows one after the other */
+#define CARD_MOST ((2u << 20) - 128)        /* (so many at most) */
+void card_show(int x0, int y0, int x1, int y1, int px, int more);   /* that box (px: with its pixels); more: wait for the next */
+typedef struct { uint32_t res; int32_t pid, x0, y0, x1, y1, w, h; } cardw_t;
+extern cardw_t cardw[8];            /* the textures in the picture (dl_card), the lowest first */
+extern int cardn;
+void card_small(uint32_t res, int pid, uint32_t *px);   /* it, shrunk to CARD_S x CARD_S */
+#define CARD_S 32
 int  dl_count(void);                /* items in the display list (for the statistics) */

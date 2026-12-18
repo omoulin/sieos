@@ -2035,8 +2035,9 @@ int main(int argc, char **argv)
         for (p = dc; p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : 0) atlas_lid_sleep |= same_n(p, "lid=sleep", 9);
         free(dc);
     }
-    if (screen_init(&scr) && (PW != 1920 || PH != 1080)) { PW = 1920; PH = 1080; }   /* (that size failed: the default) */
-    if (!scr.fb && screen_init(&scr)) {                  /* no screen: the terminal does the first start */
+    int none = screen_init(&scr);
+    if (none && (PW != 1920 || PH != 1080)) { PW = 1920; PH = 1080; }   /* (that size failed: the default) */
+    if (none && screen_init(&scr)) {                  /* no screen: the terminal does the first start */
         say("atlas: no screen found: no desktop\n");
         no_desktop();
         return 0;
@@ -2081,6 +2082,11 @@ int main(int argc, char **argv)
     for (;;) {
         msg_t m = { .rbuf = buf, .rlen = sizeof buf };
         long from = ipc_recv(port, &m);
+        if (card_lost()) {                               /* (the 3D card again if it can, else another screen) */
+            say("atlas: the 3D card stopped answering\n");
+            atlas_set_size(PW, PH);
+            say("atlas: screen: %s, %d x %d\n", scr.name, PW, PH);
+        }
         if (from < 0) continue;
         if (from == 0) {                                 /* a shell ended */
             int st, pid, closed = 0;
@@ -2179,7 +2185,7 @@ int main(int argc, char **argv)
             if (mode == SESSION) settle();
             continue;
         }
-        if (m.w[0] >= ATLAS_WIN_OPEN && m.w[0] <= ATLAS_WIN_RAWKEYS) {   /* another program's window (client.c) */
+        if (m.w[0] >= ATLAS_WIN_OPEN && m.w[0] <= ATLAS_WIN_CARD) {   /* another program's window (client.c) */
             client_msg(from, &m, buf, mode == SESSION ? uid : -1);
             continue;
         }

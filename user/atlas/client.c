@@ -26,6 +26,7 @@ typedef struct {
     char title[64];
     uint64_t shm;                       /* the pixels: mapped at px, bw x bh */
     uint32_t *px; int bw, bh; size_t bsize;
+    uint32_t res, *small; uint64_t small_t;   /* or a texture on the 3D card (bw x bh), and it shrunk, since when */
     int cx0, cy0, cx1, cy1;             /* where the insides were drawn last (screen) */
     int sw, sh;                         /* the size last told (ATW_SIZE) */
     long waiter;                        /* its ATLAS_WIN_EVENT, waiting (0: none) */
@@ -39,7 +40,8 @@ static client_t *of(int w) { return w >= W_CLIENT0 && w < W_CLIENT0 + ATLAS_WIN_
 static void unmap(client_t *c)
 {
     if (c->px) sys_munmap(c->px, c->bsize, 0);
-    c->px = 0; c->bw = c->bh = 0; c->bsize = 0;
+    free(c->small);
+    c->small = 0; c->res = 0; c->px = 0; c->bw = c->bh = 0; c->bsize = 0;
 }
 
 static void flush(client_t *c)          /* the waiting call gets what is queued */
@@ -101,6 +103,12 @@ void client_draw(int w, int x0, int y0, int x1, int y1, int focused)
     if (iw < 1 || ih < 1) return;
     if (iw != c->sw || ih != c->sh) { c->sw = iw; c->sh = ih; post(c, ATW_SIZE, atlas_zoom_get(), iw, ih, 0); }
     hitbox(c->cx0, c->cy0, c->cx1, c->cy1, H_CLIENT, w);
+    if (c->res && card_on()) {
+        uint64_t t = sys_clock();
+        if (!c->small_t || t - c->small_t > 300000000) { card_small(c->res, c->pid, c->small); c->small_t = t; }
+        dl_card(c->cx0, c->cy0, c->cx1, c->cy1, c->res, c->pid, c->bw, c->bh, c->small);
+        return;
+    }
     if (!c->px) { dl_rect(c->cx0, c->cy0, c->cx1, c->cy1, 0, C_TERM); return; }   /* (a plain ground until its first frame) */
     dl_client(c->cx0, c->cy0, c->cx1, c->cy1, c->px, c->bw, c->bh, 1);   /* (its own colours, whatever the look) */
 }
@@ -200,6 +208,7 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         if (!p || (long)p < 0) { r = -EINVAL; break; }
         void *old = c->px;
         size_t on = c->bsize;
+        c->res = 0;
         c->px = p; c->bw = w; c->bh = h; c->bsize = size; c->shm = m->w[2];
         atlas_rebuild();                               /* (the pointer's moves draw from the last list: it named the old pixels) */
         if (old) sys_munmap(old, on, 0);
@@ -227,6 +236,27 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         size_t n = m->rlen < sizeof c->title ? m->rlen : sizeof c->title - 1;
         memcpy(c->title, data, n); c->title[n] = 0;
         atlas_client_show(-1);                           /* (its tab redrawn) */
+        break;
+    }
+    case ATLAS_WIN_CARD: {
+        int w = (int)(m->w[3] & 0xffff), h = (int)(m->w[3] >> 16 & 0xffff), i = 0;
+        if (!card_on()) { r = -ENOSYS; break; }
+        if (!m->w[2]) break;
+        if (!w || !h) { r = -EINVAL; break; }
+        if (!c->res || w != c->bw || h != c->bh) {     /* (its first, or a new size: a hole made for it) */
+            unmap(c);
+            if (!(c->small = malloc(CARD_S * CARD_S * 4))) { r = -ENOMEM; break; }
+            c->res = (uint32_t)m->w[2]; c->bw = w; c->bh = h; c->small_t = 0;
+            atlas_rebuild();
+            if (atlas_client_visible(W_CLIENT0 + (int)(c - cl))) redraw_box(c->cx0, c->cy0, c->cx1, c->cy1);
+            break;
+        }
+        while (i < cardn && (cardw[i].res != c->res || cardw[i].pid != c->pid)) i++;
+        c->res = (uint32_t)m->w[2];
+        if (i == cardn) break;                         /* (not in the picture) */
+        cardw[i].res = c->res;
+        card_show(cardw[i].x0 > 0 ? cardw[i].x0 : 0, cardw[i].y0 > 0 ? cardw[i].y0 : 0, cardw[i].x1 < PW ? cardw[i].x1 : PW,
+                  cardw[i].y1 < PH ? cardw[i].y1 : PH, 0, 0);
         break;
     }
     case ATLAS_WIN_RAWKEYS: c->raw = m->w[2] == 1; break;

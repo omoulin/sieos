@@ -28,6 +28,11 @@
  *   ATLAS_WIN_RAWKEYS w[1] = window, w[2] = 1: keys come as ATW_RAWKEY, pressed and
  *                     released (a game), not as ATW_KEY; the desktop's shortcuts rest
  *                     while the window has the keys (Super+L locks still). 0: back -> 0
+ *   ATLAS_WIN_CARD    w[1] = window, w[2] = a texture of the caller's on the 3D card (mk/gpu3d.h; its
+ *                     first row the lowest), w[3] = width | height << 16: the window's insides from now
+ *                     on, instead of a buffer; it stays on the card. Again for each picture, another
+ *                     texture than the one shown -> 0 once shown; -ENOSYS: the desktop is not on the
+ *                     card (w[2] = 0 asks only that): show a buffer
  *
  * Keys: the character (Ctrl applied) or a KEY_...: Ctrl+F (6), Ctrl+V (22),
  * Ctrl+Enter and Ctrl+Shift+letter come to the window too (the desktop
@@ -42,7 +47,7 @@
 #include <stdint.h>
 
 enum { ATLAS_WIN_OPEN = 130, ATLAS_WIN_BUFFER, ATLAS_WIN_DAMAGE, ATLAS_WIN_EVENT, ATLAS_WIN_TITLE, ATLAS_WIN_CLOSE,
-       ATLAS_WIN_CLIP_GET, ATLAS_WIN_CLIP_SET, ATLAS_WIN_THEME, ATLAS_WIN_RAWKEYS };
+       ATLAS_WIN_CLIP_GET, ATLAS_WIN_CLIP_SET, ATLAS_WIN_THEME, ATLAS_WIN_RAWKEYS, ATLAS_WIN_CARD };
 #define ATLAS_WIN_MAX 8                  /* windows of other programs at once */
 
 typedef struct { int32_t x0, y0, x1, y1; } atlas_rect_t;

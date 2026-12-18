@@ -205,7 +205,7 @@ $(B)/user/usb/%.o: user/usb/%.c user/usb/usb.h user/lib/hidrep.h user/lib/mk.h i
 	$(TCC) $(UCFLAGS) -c $< -o $@
 
 # The desktop has several files; its font is drawn in tools/mkfont.py, its logo in tools/mklogo.py.
-ATLAS   := atlas panel edit setup draw font font15 font18 font13 fontsans sans screen igfx wm settings files icons pins repo mail cam inst client logo
+ATLAS   := atlas panel edit setup draw font font15 font18 font13 fontsans sans screen igfx wm settings files icons pins repo mail cam inst client logo card
 $(B)/atlas.elf: $(ATLAS:%=$(B)/user/atlas/%.o) $(UCORE:%=$(B)/user/lib/%.o) $(ULIB) user/user.ld | $(TOOLDEP)
 	$(TLD) -T user/user.ld -z max-page-size=4096 -o $@ $(UCORE:%=$(B)/user/lib/%.o) $(ATLAS:%=$(B)/user/atlas/%.o) $(ULIB)
 $(B)/user/atlas/igfx.o: user/lib/eld.h
@@ -379,8 +379,13 @@ SERIAL  := -chardev stdio,id=s0,signal=off -serial chardev:s0
 # The QEMU window: resizable; the picture is scaled to the window size.
 WINDOW  ?= gtk,zoom-to-fit=on
 
-# GPU3D=1: a second card with 3D, drawn by the PC's own (docs/gl.md; needs the package gl: PKGS=gl)
+# GPU3D=1: a card with 3D, drawn by the PC's own, has the screen (docs/gl.md; needs the package gl:
+# PKGS=gl). x86: it is a VGA card too, for a system without the package; arm64: ramfb is then in the
+# window's View menu.
 GPU3D   ?=
+CARD3D_x86_64 := -vga none -device virtio-vga-gl
+CARD3D_arm64  := -device virtio-gpu-gl-pci
+CARD3D   = $(if $(GPU3D),$(CARD3D_$(ARCH)))
 # SOUND: a sound card, heard on this computer: the host's sound system that
 # runs (pipewire or pa; else alsa); SOUND= for none, or another of "qemu -audiodev help".
 # (Only here: the tests have their own, or none.)
@@ -388,7 +393,7 @@ QEMU_AUDIO = $(shell $(firstword $(QEMU)) -audiodev help 2>/dev/null)
 SOUND   ?= $(firstword $(foreach s,pipewire:pipewire-0 pa:pulse/native,$(if $(filter $(word 1,$(subst :, ,$(s))),$(QEMU_AUDIO)),$(if $(wildcard $(XDG_RUNTIME_DIR)/$(word 2,$(subst :, ,$(s)))),$(word 1,$(subst :, ,$(s)))))) $(filter alsa,$(QEMU_AUDIO)))
 SOUNDCARD = $(if $(SOUND),-audiodev $(SOUND)$(,)id=snd -device intel-hda -device hda-duplex$(,)audiodev=snd)
 run: all model
-	$(QEMU) $(SCREEN) $(SOUNDCARD) $(if $(GPU3D),-device virtio-gpu-gl-pci) -display $(WINDOW)$(if $(GPU3D),$(,)gl=on) $(SERIAL)
+	$(QEMU) $(CARD3D) $(SCREEN) $(SOUNDCARD) -display $(WINDOW)$(if $(GPU3D),$(,)gl=on) $(SERIAL)
 # run-nox: no screen at all (no display card): the first start happens on this terminal
 run-nox: all model
 	$(QEMU) -display none -vga none $(SERIAL)

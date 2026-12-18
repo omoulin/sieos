@@ -72,6 +72,7 @@ typedef struct {
 } prim_t;
 
 static uint32_t *fb;                /* video memory */
+static int card;                    /* the 3D card has the screen (card.c): fb is where the box being drawn goes */
 static int pitch, swap;             /* (screen_t) */
 int PW = 1920, PH = 1080;          /* the screen, in pixels */
 int SW = 2560, SH = 1440;           /* the picture atlas lays out: the screen / the zoom */
@@ -197,7 +198,7 @@ static void hand(void *arg);
 
 void draw_init(const screen_t *s)
 {
-    fb = s->fb; pitch = s->pitch; swap = s->swap;
+    fb = s->fb; pitch = s->pitch; swap = s->swap; card = card_on();
     qw = PW / GQ + 2; qh = (STRIP + 2 * GM) / GQ + 2;
     if (!nhands) {                  /* as many threads as processors, up to MAXHANDS (the first: the caller) */
         mk_info_t in;
@@ -217,7 +218,7 @@ void draw_init(const screen_t *s)
     wall_init();
     draw_zoom(Z);                   /* (the picture's size, for this screen) */
 }
-void dl_reset(void) { np = 0; arena_n = 0; }
+void dl_reset(void) { np = 0; arena_n = 0; cardn = 0; }
 int  dl_count(void) { return np; }
 int  text_w(int n, int scale) { return (int)((int64_t)n * CW * (scale & ~SANS) >> 16); }
 
@@ -318,12 +319,25 @@ void dl_pixmap(int x, int y, const char *const *rows, int w, int h, const char *
 }
 
 #define RAW 0x01000000u                /* a strip pixel from another program: shown as it is */
+#define HOLE 0x02000000u               /* ... on the 3D card: not shown, the card's texture is, as much as the six bits
+                                          over this say (63: all of it; less where something darkens it) */
+#define HOLE_ALL (RAW | HOLE | 63u << 26)
 void dl_image(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h) { dl_client(x0, y0, x1, y1, px, w, h, 0); }
 void dl_client(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h, int raw)
 {
     box(&x0, &y0, &x1, &y1);
     prim_t *p = add(P_IMAGE, x0, y0, x1, y1, raw ? RAW : 0);
     if (p) { p->cols = px; p->r = w; p->scale = (int)(((int64_t)w << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)h << 16) / (y1 - y0)); }
+}
+
+void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, int w, int h, const uint32_t *small)
+{
+    box(&x0, &y0, &x1, &y1);
+    prim_t *p = cardn < (int)(sizeof cardw / sizeof *cardw) ? add(P_IMAGE, x0, y0, x1, y1, 0) : 0;
+    if (!p) return;
+    p->c = HOLE_ALL; p->cols = small; p->r = CARD_S;
+    p->scale = (int)(((int64_t)CARD_S << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)CARD_S << 16) / (y1 - y0));
+    cardw[cardn++] = (cardw_t){ res, pid, x0, y0, x1, y1, w, h };
 }
 
 void dl_pic(int x0, int y0, int x1, int y1, const uint8_t *px, const uint32_t *pal, int w, int h)
@@ -592,7 +606,14 @@ static void raster(const prim_t *p, int sy, int n, int lo, int hi)
         for (int y = ya; y < yb; y++) {
             int i = inset(y, p->y0, p->y1, p->r), a = p->x0 + i > lo ? p->x0 + i : lo, b = p->x1 - i < hi ? p->x1 - i : hi;
             uint32_t *d = strip + (y - org) * PW;
-            if (p->t == 3) {
+            if (cardn) for (int x = a; x < b; x++) {   /* (a texture of the card under it: the card shows less of it) */
+                static const uint8_t part[] = { 16, 12, 8, 14, 13 };
+                uint32_t k = part[p->t < 5 ? p->t : 0], v = d[x];
+                if (p->t == 3 && y >= p->cy0 && y < p->cy1 && x >= p->cx0 && x < p->cx1) continue;
+                d[x] = ((v >> 16 & 255) * k >> 4) << 16 | ((v >> 8 & 255) * k >> 4) << 8 | (v & 255) * k >> 4 | (v & RAW) |
+                       (v & HOLE ? HOLE | ((v >> 26) * k >> 4) << 26 : 0);
+            }
+            else if (p->t == 3) {
                 int ha = b, hb = b;          /* (the hole: what the window covers, skipped) */
                 if (y >= p->cy0 && y < p->cy1 && p->cx1 > p->cx0) { ha = p->cx0 > a ? p->cx0 : a; hb = p->cx1 > ha ? p->cx1 : ha; }
                 for (int x = a; x < ha; x++) d[x] -= d[x] >> 3 & 0x1f1f1f;
@@ -739,17 +760,17 @@ static void pointer(int sy, int n, int lo, int hi)
     }
 }
 
-static void present_px(int x0, int y0, int x1, int y1, int grow);
+static void present_px(int x0, int y0, int x1, int y1, int grow, int more);
 void present(int x0, int y0, int x1, int y1)          /* (a box of the picture) */
 {
-    present_px(sc(x0), sc(y0), (int)(((int64_t)x1 * Z + 65535) >> 16), (int)(((int64_t)y1 * Z + 65535) >> 16), 1);
+    present_px(sc(x0), sc(y0), (int)(((int64_t)x1 * Z + 65535) >> 16), (int)(((int64_t)y1 * Z + 65535) >> 16), 1, 0);
 }
 /* Only the pointer moved: where it was and where it is, at the arrow's own
  * size on the screen (it is not zoomed; nothing under glass changed). */
 void present_pointer(int ox, int oy, int x, int y)
 {
-    present_px(sc(ox), sc(oy), sc(ox) + 13, sc(oy) + 20, 0);
-    present_px(sc(x), sc(y), sc(x) + 13, sc(y) + 20, 0);
+    present_px(sc(ox), sc(oy), sc(ox) + 13, sc(oy) + 20, 0, 1);
+    present_px(sc(x), sc(y), sc(x) + 13, sc(y) + 20, 0, 0);
 }
 static int glass_in(int x0, int y0, int x1, int y1)  /* glass in this box of the screen: 1 + the last one's index, or 0 */
 {
@@ -764,7 +785,8 @@ static int glass_in(int x0, int y0, int x1, int y1)  /* glass in this box of the
 static struct { int x0, y0, x1, y1, n, next, go, busy; } jb;   /* the box being drawn: its strips, the next to take; go: one more
                                        box; busy: the threads not done with it (so each box waits for them all) */
 static void strips(int k);
-static void present_px(int x0, int y0, int x1, int y1, int grow)
+static void draw_box(int x0, int y0, int x1, int y1);
+static void present_px(int x0, int y0, int x1, int y1, int grow, int more)   /* (more: the next box is shown with it) */
 {
     if (grow && glass_in(x0 - GM, y0 - GM, x1 + GM, y1 + GM)) { x0 -= GM; y0 -= GM; x1 += GM; y1 += GM; }
     if (x0 < 0) x0 = 0;
@@ -772,6 +794,16 @@ static void present_px(int x0, int y0, int x1, int y1, int grow)
     if (x1 > PW) x1 = PW;
     if (y1 > PH) y1 = PH;
     if (x0 >= x1 || y0 >= y1) return;
+    if (card) {                       /* (its pixels to the card in one message) */
+        int most = (int)(CARD_MOST / (unsigned)(x1 - x0));
+        for (; y1 - y0 > most; y0 += most) { draw_box(x0, y0, x1, y0 + most); card_show(x0, y0, x1, y0 + most, 1, 1); }
+        draw_box(x0, y0, x1, y1);
+        card_show(x0, y0, x1, y1, 1, more);
+    } else if (fb) draw_box(x0, y0, x1, y1);
+}
+static void draw_box(int x0, int y0, int x1, int y1)
+{
+    if (card) { pitch = x1 - x0; fb = card_px() - ((size_t)y0 * (size_t)pitch + (size_t)x0); }
     jb.x0 = x0; jb.y0 = y0; jb.x1 = x1; jb.y1 = y1;
     jb.n = (y1 - y0 + STRIP - 1) / STRIP;
     __atomic_store_n(&jb.next, 0, __ATOMIC_RELAXED);
@@ -815,7 +847,11 @@ static void strips(int k)
         pointer(sy, n, x0, x1);
         for (int r = 0; r < n; r++) {
             uint32_t *d = fb + (sy + r) * pitch + x0, *src = strip + (sy - top + r) * PW + x0;
-            if (!swap) memcpy(d, src, (x1 - x0) * 4);
+            if (card) for (int i = 0; i < x1 - x0; i++) {   /* (how much the picture hides there: all, but at a hole) */
+                uint32_t v = src[i];
+                d[i] = v & HOLE ? (255 - (v >> 26 << 2 | v >> 30)) << 24 : v | 0xff000000;
+            }
+            else if (!swap) memcpy(d, src, (x1 - x0) * 4);
             else for (int i = 0; i < x1 - x0; i++) { uint32_t c = src[i]; d[i] = (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); }
         }
     }

@@ -17,6 +17,10 @@
 #include "virgl_vtest_winsys.h"
 #include "virgl_vtest_public.h"
 
+/* The card's number for a texture (sieos_gl_texture, mesa.patch). */
+uint32_t virgl_sieos_number(struct virgl_hw_res *r);
+uint32_t virgl_sieos_number(struct virgl_hw_res *r) { return r->res_handle; }
+
 /* The transfer whose pixels come with the next call (Mesa sends in two steps). */
 static __thread struct { uint32_t res, level, stride, layer_stride; struct pipe_box box; } cur;
 

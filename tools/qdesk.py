@@ -4,13 +4,70 @@ screenshots, the first start (accounts) and alice's desktop.
 
 Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 """
-import atexit, json, os, select, shutil, socket, subprocess, sys, time
+import atexit, json, os, select, shutil, socket, struct, subprocess, sys, time, zlib
 import qserial
 
 SCREEN, ZOOM = (1920, 1080), 0.75          # the screen; screen pixels per picture pixel (atlas logs picture places)
 KEYS = {" ": "spc", "\n": "ret", "\t": "tab", "\b": "backspace", ".": "dot", "/": "slash", "-": "minus", "=": "equal",
         ",": "comma", ";": "semicolon", "\x1b": "esc"}
 SHIFTED = {"?": "slash", "_": "minus", "+": "equal", ">": "dot", "<": "comma", ":": "semicolon", '"': "apostrophe"}
+
+
+
+def vnc_picture(path):
+    """The screen, whole, from QEMU's VNC server (RFB 3.8, no password, raw) -> (w, h, RGB bytes)."""
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(20)
+    s.connect(path)
+    f = s.makefile("rb")
+    f.read(12)
+    s.sendall(b"RFB 003.008\n")
+    f.read(f.read(1)[0])
+    s.sendall(b"\1")
+    f.read(4)
+    s.sendall(b"\1")
+    w, h = struct.unpack(">HH", f.read(4))
+    f.read(16)
+    f.read(struct.unpack(">I", f.read(4))[0])
+    s.sendall(struct.pack(">BxxxBBBBHHHBBBxxx", 0, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0))   # 0x00RRGGBB, little-endian
+    s.sendall(struct.pack(">BxHi", 2, 1, 0) + struct.pack(">BBHHHH", 3, 0, 0, 0, w, h))
+    pic, left = bytearray(w * h * 4), w * h
+    while left > 0:
+        if f.read(1) != b"\0":
+            raise OSError("VNC: not a picture")
+        for _ in range(struct.unpack(">xH", f.read(3))[0]):
+            x, y, rw, rh, _e = struct.unpack(">HHHHi", f.read(12))
+            d = f.read(rw * rh * 4)
+            for r in range(rh):
+                o = ((y + r) * w + x) * 4
+                pic[o:o + rw * 4] = d[r * rw * 4:(r + 1) * rw * 4]
+            left -= rw * rh
+    s.close()
+    rgb = bytearray(w * h * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = pic[2::4], pic[1::4], pic[0::4]
+    return w, h, bytes(rgb)
+
+
+def vnc_for(cmdline, shots):
+    """If QEMU (cmdline, added to) has a 3D card: a VNC server for it, on a socket in shots -> its path, else None."""
+    if not any("virtio-vga-gl" in a or "virtio-gpu-gl" in a for a in cmdline):
+        return None
+    path = os.path.join(shots, "vnc.sock")
+    if os.path.exists(path):
+        os.unlink(path)
+    cmdline += ["-vnc", f"unix:{path}"]
+    return path
+
+
+def vnc_shot(path, png):
+    """The screen from that server, kept as PNG -> (w, h, RGB bytes)."""
+    w, h, rgb = vnc_picture(path)
+    rows = b"".join(b"\0" + rgb[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    part = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    with open(png, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+                part(b"IDAT", zlib.compress(rows, 1)) + part(b"IEND", b""))
+    return w, h, rgb
 
 
 class Desk:
@@ -24,6 +81,8 @@ class Desk:
             os.unlink(sock)
         cmdline = [a.replace(image, copy) if a.startswith("file=") else a for a in cmdline]
         cmdline += ["-qmp", f"unix:{sock},server=on,wait=off"]
+        # QEMU's 3D card: what it shows has no screendump, but VNC gives it (on a socket of ours)
+        self.vnc = vnc_for(cmdline, shots)
         self.qemu = subprocess.Popen(cmdline, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         atexit.register(lambda: self.qemu.poll() is None and self.qemu.kill())
         self.full, self.pos = b"", 0
@@ -109,6 +168,8 @@ class Desk:
 
     def shot(self, name):
         """A screenshot: kept as PNG -> (w, h, RGB bytes)."""
+        if self.vnc:
+            return vnc_shot(self.vnc, os.path.join(self.shots, name + ".png"))
         ppm = os.path.join(self.shots, name + ".ppm")
         self.q("screendump", filename=ppm)
         self.q("screendump", filename=os.path.join(self.shots, name + ".png"), format="png")

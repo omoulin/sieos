@@ -20,7 +20,7 @@ The test works in a copy of the image. Screenshots (PNG) are kept.
 Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 """
 import os, atexit, json, os, select, shutil, socket, subprocess, sys, time
-import qserial                                      # (tools/qserial.py: typing on the console)
+import qdesk, qserial                                      # (tools/qserial.py: typing on the console)
 
 cpus, shots, image, cmdline = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
 os.makedirs(shots, exist_ok=True)
@@ -31,6 +31,7 @@ if os.path.exists(sock_path):
     os.unlink(sock_path)
 cmdline = [a.replace(image, copy) if a.startswith("file=") else a for a in cmdline]
 cmdline += ["-qmp", f"unix:{sock_path},server=on,wait=off"]
+vnc = qdesk.vnc_for(cmdline, shots)                 # (QEMU's 3D card: pictures through VNC)
 qemu = subprocess.Popen(cmdline, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 atexit.register(lambda: qemu.poll() is None and qemu.kill())
 full = b""                      # everything from the serial port
@@ -161,6 +162,8 @@ def drag(x0, y0, x1, y1):
 
 def shot(name):
     """A screenshot: kept as PNG; returns its pixels (from a PPM copy)."""
+    if vnc:
+        return qdesk.vnc_shot(vnc, os.path.join(shots, name + ".png"))
     ppm = os.path.join(shots, name + ".ppm")
     q("screendump", filename=ppm)
     q("screendump", filename=os.path.join(shots, name + ".png"), format="png")

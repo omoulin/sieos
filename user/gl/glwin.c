@@ -1,7 +1,9 @@
 /*
  * glwin.c - OpenGL ES in a window of the desktop (glwin.h, docs/gl.md).
  * Mesa draws into an off-screen surface of the window's size; each picture
- * is then read back into the shared memory atlas shows. A thread waits
+ * then goes to one of two textures atlas has the card show, when it has the
+ * screen (ATLAS_WIN_CARD); else it is read back into the shared memory
+ * atlas shows. A thread waits
  * for the window's events.
  *
  * Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
@@ -31,6 +33,10 @@ static long win = -1;
 static uint32_t *px, *row;
 static int pw, ph;
 static size_t psize;
+static int asked, oncard;                                /* the desktop is on the 3D card too */
+static GLuint tex[2];                             /* (then) the picture shown, and the next one */
+static unsigned shown;
+uint32_t sieos_gl_texture(GLuint id);             /* (Mesa's, mesa.patch) */
 static EGLDisplay dpy;
 static EGLConfig cfg;
 static EGLContext ctx;
@@ -72,7 +78,21 @@ static int resize(int w, int h)
     if (s == EGL_NO_SURFACE) return -1;
     if (!eglMakeCurrent(dpy, s, s, ctx)) { eglDestroySurface(dpy, s); return -1; }
     if (srf != EGL_NO_SURFACE) eglDestroySurface(dpy, srf);
+    if (!asked++) oncard = !strncmp((const char *)glGetString(GL_RENDERER), "virgl", 5) && !call(ATLAS_WIN_CARD, 0, 0, 0, 0, 0, 0);
     srf = s;
+    if (oncard) {
+        GLint was;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
+        if (!tex[0]) glGenTextures(2, tex);
+        for (int i = 0; i < 2; i++) {
+            glBindTexture(GL_TEXTURE_2D, tex[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+        }
+        glBindTexture(GL_TEXTURE_2D, (GLuint)was);
+        pw = w; ph = h;
+        return 0;
+    }
     if (getrandom(&id, sizeof id, 0) != sizeof id) return -1;
     id &= ~(1ULL << 63);
     if (sieos_shm_create(id, size) < 0) return -1;
@@ -131,7 +151,19 @@ int glwin_event(atlas_event_t *e)
 
 void glwin_size(int *w, int *h) { *w = pw; *h = ph; }
 
-int glwin_swap(void)
+static int card(void)                             /* the picture to the card's screen -> 0 */
+{
+    GLint was;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
+    glBindTexture(GL_TEXTURE_2D, tex[shown ^= 1]);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, pw, ph);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)was);
+    glFlush();
+    uint32_t r = sieos_gl_texture(tex[shown]);
+    return !r || call(ATLAS_WIN_CARD, r, (uint64_t)pw | (uint64_t)ph << 16, 0, 0, 0, 0) < 0;
+}
+
+static void readback(void)
 {
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, pw, ph, GL_BGRA_EXT, GL_UNSIGNED_BYTE, row);
@@ -142,6 +174,15 @@ int glwin_swap(void)
     }
     atlas_rect_t all = { 0, 0, pw, ph };
     call(ATLAS_WIN_DAMAGE, 0, 0, &all, sizeof all, 0, 0);
+}
+
+int glwin_swap(void)
+{
+    if (!oncard) readback();
+    else if (card()) {                            /* (the desktop left the card) */
+        oncard = 0;
+        if (!resize(pw, ph)) readback();
+    }
     pthread_mutex_lock(&mu);
     int w = want_w, h = want_h, end = closed;
     pthread_mutex_unlock(&mu);
