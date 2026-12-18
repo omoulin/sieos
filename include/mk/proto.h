@@ -478,12 +478,13 @@ typedef struct { uint8_t mode, pull, level, pad; } gpio_pin_t;
 typedef struct { uint32_t mask, steps, step_us, loop; } gpio_pattern_t;
 
 /* The audio server, port "audio" (/bin/audiod, docs/audio.md): one output
- * and one input stream, 48 kHz, 16-bit, stereo (4 bytes a frame). Written
- * data goes by IPC straight into the ring the controller plays from; read
- * data straight out of the one it records into. Reply: w[0] = result or -error. */
+ * and one input stream, 48 kHz, 16-bit, stereo (4 bytes a frame). What
+ * several programs write is mixed, each at its own volume; read data comes
+ * straight out of the ring it is recorded into. Reply: w[0] = result or -error. */
 enum {
-    AUDIO_WRITE = 1,  /* sbuf = frames; playing starts -> bytes taken (0: there was no
-                         room; the reply waited for some: send again)            */
+    AUDIO_WRITE = 1,  /* sbuf = frames, after the caller's last ones; playing starts -> bytes
+                         taken, maybe fewer (0: there was no room; the reply waited for
+                         some: send again)                                       */
     AUDIO_READ,       /* w[1] = rbuf's size; recording starts, and runs while someone
                          reads -> bytes in rbuf (waits for some)                 */
     AUDIO_VOL,        /* w[1] = volume 0-100, | AUDIO_MUTE; AUDIO_ASK: no change -> the same */
@@ -493,6 +494,9 @@ enum {
     AUDIO_KEY,        /* w[1] = a media key (MK_...; btd: a headset's buttons). Pause holds the
                          writer's AUDIO_WRITE until play; stop, next, previous: its next reply
                          has w[1] = the key (nothing taken); volume up/down: +-5      -> 0 */
+    AUDIO_APP,        /* w[1] = a program's pid, w[2] = its volume 0-100 (root, or its own
+                         user's) -> 0; w[1] = 0: -> how many play or just did; rbuf: "pid
+                         volume" of each, one a line */
 };
 enum { MK_VOLUP = 0x41, MK_VOLDOWN, MK_PLAY = 0x44, MK_STOP, MK_PAUSE, MK_NEXT = 0x4B, MK_PREV };   /* (AV/C's operation ids, as AVRCP sends them) */
 #define AUDIO_MUTE 0x100

@@ -16,6 +16,9 @@ play, rec, vol \- play and record sound, the volume and the output
 .br
 .B vol out
 .RI [ n ]
+.br
+.B vol app
+.RI [ "pid n" ]
 .SH DESCRIPTION
 One program under three names, through the audio server,
 .BR audiod (4)
@@ -25,8 +28,9 @@ and
 .BR rec .
 .TP
 .B play
-Plays WAV files one after the other: 48 kHz, 16-bit, stereo PCM; others
-are refused. A headset's or keyboard's media keys pause it, skip to the
+Plays WAV files one after the other: PCM, 8 to 32 bits, mono or stereo,
+4 to 192 kHz; others are refused. Several programs can play at once.
+A headset's or keyboard's media keys pause it, skip to the
 next or previous file, or stop it.
 .TP
 .B rec
@@ -45,6 +49,14 @@ connected Bluetooth headphones, by name;
 the one playing), or plays to output
 .IR n .
 The choice lasts until audiod ends.
+.TP
+.B vol app
+Lists the programs that play, or just did, with each one's own volume; or
+sets that of program
+.I pid
+to
+.I n
+(0\-100; one's own programs, root any).
 .SH EXIT STATUS
 0; 1 on an error (not a WAV file, no sound card) or a usage error.
 .SH EXAMPLES
@@ -58,5 +70,5 @@ vol out 1
 .BR audiod (4),
 .BR bt (1)
 .SH BUGS
-Only 48 kHz, 16-bit stereo PCM (no conversion, no surround). No
+No surround. Programs are not mixed on Bluetooth headphones. No
 microphone choice (the first one wired) and no record level.

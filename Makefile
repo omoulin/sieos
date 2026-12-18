@@ -381,8 +381,14 @@ WINDOW  ?= gtk,zoom-to-fit=on
 
 # GPU3D=1: a second card with 3D, drawn by the PC's own (docs/gl.md; needs the package gl: PKGS=gl)
 GPU3D   ?=
+# SOUND: a sound card, heard on this computer: the host's sound system that
+# runs (pipewire or pa; else alsa); SOUND= for none, or another of "qemu -audiodev help".
+# (Only here: the tests have their own, or none.)
+QEMU_AUDIO = $(shell $(firstword $(QEMU)) -audiodev help 2>/dev/null)
+SOUND   ?= $(firstword $(foreach s,pipewire:pipewire-0 pa:pulse/native,$(if $(filter $(word 1,$(subst :, ,$(s))),$(QEMU_AUDIO)),$(if $(wildcard $(XDG_RUNTIME_DIR)/$(word 2,$(subst :, ,$(s)))),$(word 1,$(subst :, ,$(s)))))) $(filter alsa,$(QEMU_AUDIO)))
+SOUNDCARD = $(if $(SOUND),-audiodev $(SOUND)$(,)id=snd -device intel-hda -device hda-duplex$(,)audiodev=snd)
 run: all model
-	$(QEMU) $(SCREEN) $(if $(GPU3D),-device virtio-gpu-gl-pci) -display $(WINDOW)$(if $(GPU3D),$(,)gl=on) $(SERIAL)
+	$(QEMU) $(SCREEN) $(SOUNDCARD) $(if $(GPU3D),-device virtio-gpu-gl-pci) -display $(WINDOW)$(if $(GPU3D),$(,)gl=on) $(SERIAL)
 # run-nox: no screen at all (no display card): the first start happens on this terminal
 run-nox: all model
 	$(QEMU) -display none -vga none $(SERIAL)

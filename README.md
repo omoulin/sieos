@@ -27,7 +27,7 @@ Needs `gcc`, `make`, `python3` and `qemu-system-x86_64` (KVM is used when
 
 ```sh
 make            # the kernel, the servers, the host tools, the disk image build/disk.img
-make run        # QEMU: a window with the desktop, and this terminal (serial console)
+make run        # QEMU: a window with the desktop, a sound card heard here, and this terminal (serial console)
 make run SMP=8 MEM=8G    # 8 CPUs, 8 GiB (default: 4 CPUs, 4 GiB)
 make run-nox    # no screen at all: this terminal only
 ```

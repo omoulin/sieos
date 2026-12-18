@@ -6,7 +6,7 @@
  * stream, 48 kHz, 16-bit, stereo; the output to the speakers (analog), to
  * an HDMI / DisplayPort monitor with sound (AUDIO_OUT), on its controller,
  * or to Bluetooth headphones: then each write goes on to btd (its port
- * "btaudio", straight from where it landed here) with the volume.
+ * "btaudio") with the volume, not mixed.
  * Media keys (AUDIO_KEY: a headset's buttons) pause the writer (its
  * write waits), let it go, or tell it to stop or skip.
  *
@@ -14,9 +14,10 @@
  *   we write) and answers through the RIRB (one it writes), polled.
  *
  *   Each stream: a 128 KiB ring in DMA memory, 8 periods of 16 KiB, an
- *   interrupt at the end of each. A write lands by IPC straight in the ring
- *   (the message's rbuf is the free room); a read is answered straight out
- *   of it. What the output stream has played is zeroed, so it plays silence
+ *   interrupt at the end of each. Each program that writes has its own place
+ *   in the output ring: what it sends is added to what others put there, at
+ *   its own volume (AUDIO_APP); one that comes late goes on a little ahead of
+ *   what plays now. A read is answered straight out of the ring. What the output stream has played is zeroed, so it plays silence
  *   when writes stop coming, and it stops a period after all is played (what
  *   the codec still holds); the input stream records while someone reads,
  *   and stops when nobody does.
@@ -64,9 +65,43 @@ typedef struct {
 
 static hda_t hc[2];
 static int nh, bt;                               /* bt: playing to Bluetooth headphones */
-static int paused, skip;                         /* media keys, for the writer kpid */
-static long btp, wpid, kpid;                     /* (wpid: the last writer) */
-static stream_t out, in;
+static long btp;
+static stream_t out, in;                         /* (out: pos and n are not used: each writer has its own) */
+
+/* The programs that play. Places are counted in bytes since the stream
+ * started; a place's byte in the ring is at % RING. */
+#define NAPP 16
+#define AHEAD 8192                               /* a late writer goes on this far ahead of the controller (43 ms) */
+typedef struct { long pid, tok; uint64_t at, used; int gain, paused, key; } app_t;   /* at: its next byte; tok: its write waits; used: when it last wrote */
+static app_t app[NAPP], *last;                   /* last: the last that started playing: media keys are for it */
+static uint64_t base, end;                       /* the place of out.hp; where the last sound ends */
+static uint64_t stage[4096];                     /* a write lands here, then is mixed */
+
+static app_t *app_of(long pid)                   /* its slot, or the one not used for the longest */
+{
+    app_t *old = 0;
+    for (app_t *a = app; a < app + NAPP; a++) {
+        if (a->pid == pid) return a;
+        if (!a->tok && (!old || a->used < old->used)) old = a;
+    }
+    if (old) *old = (app_t){ .pid = pid, .gain = 100 };
+    return old;
+}
+static void wake(void)                           /* the writes that wait: send again */
+{
+    for (app_t *a = app; a < app + NAPP; a++) if (a->tok && !a->paused) { reply_val(a->tok, 0); a->tok = 0; }
+}
+/* n bytes of stage added to the ring from place at on. */
+static void mix(uint64_t at, uint32_t n, int gain)
+{
+    const int16_t *s = (const int16_t *)stage;
+    int16_t *d = (int16_t *)out.ring;
+    uint32_t i = at % RING / 2;
+    for (uint32_t k = 0; k < n / 2; k++, i = (i + 1) % (RING / 2)) {
+        int v = d[i] + (gain == 100 ? s[k] : s[k] * gain / 100);
+        d[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
 
 static long bt_call(msg_t *m)                    /* btd's port "btaudio" -> w[0] or -error */
 {
@@ -115,6 +150,7 @@ static void stop(stream_t *s)
     w8(s->sd, 0);
     until(s->sd, 2, 0);
     s->run = s->drain = s->hp = s->pos = s->n = 0;
+    if (s == &out) { base = end = 0; for (app_t *a = app; a < app + NAPP; a++) a->at = 0; }
 }
 static void start(stream_t *s)
 {
@@ -150,7 +186,7 @@ static void output(int k)
 {
     if ((!k && !ach) || k > nsink + 1) return;
     if (out.run) stop(&out);
-    if (out.tok) { reply_val(out.tok, 0); out.tok = 0; }   /* (a writer waiting: send again) */
+    wake();
     if ((bt = k > nsink)) return;
     memset(out.ring, 0, RING);                   /* (what was queued: dropped) */
     route_out(k);
@@ -167,12 +203,12 @@ static void interrupt(void)
             uint32_t from = out.hp, d = advance(&out), a = RING - from < d ? RING - from : d;
             memset(out.ring + from, 0, a);       /* played: silence from now on */
             memset(out.ring, 0, d - a);
-            if (d < out.n) out.n -= d;
-            else if (out.drain) stop(&out);
-            else {                               /* all played: one more period of silence (the codec's buffer) */
-                out.drain = 1; out.n = PER; out.pos = (out.hp + PER) % RING;
+            base += d;
+            if (base >= end) {
+                if (out.drain) stop(&out);
+                else { out.drain = 1; end = base + PER; }   /* all played: one more period of silence (the codec's buffer) */
             }
-            if (out.tok) { reply_val(out.tok, 0); out.tok = 0; }   /* room: send again */
+            wake();                              /* (there is room) */
         }
         if (in.c == h && s & in.bit) {
             w8(in.sd + SD_STS, 0x1C);
@@ -274,6 +310,16 @@ static int controller(pci_t *p, uint64_t rpa)
     return 0;
 }
 
+static int fmt(char *p, long v, char after)        /* v in decimal, then a character -> the length */
+{
+    char t[20];
+    int n = 0, k = 0;
+    do t[n++] = (char)('0' + v % 10); while (v /= 10);
+    while (n) p[k++] = t[--n];
+    p[k++] = after;
+    return k;
+}
+
 static int setup(void)
 {
     pci_t p;
@@ -303,37 +349,45 @@ int main(int argc, char **argv)
     long port = port_create("audio"), from = 0, r = 0, r1 = 0;
     for (int i = 0; i < nh; i++) if (irq_bind(hc[i].irq, port)) return 2;
     for (int answer = 0;; ) {
-        uint32_t room = RING - out.n < RING - out.pos ? RING - out.n : RING - out.pos;
-        msg_t m = { .w = { r, r1 }, .rbuf = out.ring + out.pos, .rlen = room };
+        msg_t m = { .w = { r, r1 }, .rbuf = stage, .rlen = sizeof stage };
         from = answer ? ipc_reply_recv(from, port, &m) : ipc_recv(port, &m);
         answer = 0; r1 = 0;
         if (from <= 0) { if (!from) interrupt(); continue; }
-        if (m.w[0] == AUDIO_WRITE && m.pid != kpid) paused = skip = 0;   /* (the keys were for another writer) */
-        uint32_t take = m.w[0] == AUDIO_WRITE && !paused && !skip ? m.rlen & ~3u : 0;   /* whole frames */
-        memset(out.ring + out.pos + take, 0, m.rlen - take);   /* (the rest: the room stays silent) */
         switch (m.w[0]) {
-        case AUDIO_WRITE:
-            wpid = m.pid;
-            if (skip) { r1 = skip; skip = r = 0; break; }   /* stop, next, previous: the writer is told */
-            if (paused) { if (!out.tok) { out.tok = from; continue; } r = -EBUSY; break; }   /* (held until play) */
-            if (bt) {                                /* on to btd, from where it landed */
-                msg_t f = { .w = { AUDIO_WRITE, (uint64_t)vol }, .sbuf = out.ring + out.pos, .slen = take };
+        case AUDIO_WRITE: {
+            app_t *a = app_of(m.pid);
+            uint32_t n = m.rlen & ~3u;               /* whole frames */
+            if (!a || a->tok) { r = -EBUSY; break; }
+            uint64_t t = sys_clock();
+            if (t - a->used > 2000000000 || !last) { last = a; a->paused = a->key = 0; }   /* (it starts: the keys are for it) */
+            a->used = t;
+            if (a->key) { r1 = a->key; a->key = r = 0; break; }   /* stop, next, previous: the writer is told */
+            if (a->paused) { a->tok = from; continue; }   /* (held until play) */
+            if (bt) {                                /* on to btd */
+                msg_t f = { .w = { AUDIO_WRITE, (uint64_t)vol }, .sbuf = stage, .slen = n };
                 if ((r = bt_call(&f)) < 0) { output(!ach); r = 0; }   /* gone: back to the speakers (sent again) */
                 break;
             }
             if (!out.c) { r = -ENOENT; break; }
-            if (!room) {                         /* full: the answer waits for room */
-                if (!out.tok) { out.tok = from; continue; }
-                r = -EBUSY;
-                break;
+            if (out.run) {                           /* late (what it goes on from has played): a little ahead */
+                h = out.c;
+                uint64_t now = base + (r32(out.sd + SD_LPIB) % RING + RING - out.hp) % RING;
+                if (a->at < now + 256) a->at = (now + AHEAD) & ~3ull;
             }
-            out.pos = (out.pos + take) % RING; out.n += take; out.drain = 0;
-            if (!out.run && out.n) {             /* (to a monitor: still there? else the speakers) */
-                if (sel && hdmi_scan(0)) output(!ach);
+            uint64_t room = base + RING - a->at;
+            if (n > room) n = (uint32_t)room;
+            if (!n) { if (!m.rlen) { r = 0; break; } a->tok = from; continue; }   /* full: the answer waits for room */
+            mix(a->at, n, a->gain);
+            a->at += n;
+            if (a->at > end) end = a->at;
+            out.drain = 0;
+            if (!out.run) {                          /* (to a monitor: still there? else the speakers) */
+                if (sel && hdmi_scan(0)) { output(!ach); r = 0; break; }
                 jack(); start(&out);
             }
-            r = take;
+            r = n;
             break;
+        }
         case AUDIO_READ:
             if (in.tok || !ach) { r = in.tok ? -EBUSY : -ENOENT; break; }
             if (!in.run) { mic(); start(&in); }      /* (the headset's microphone if plugged in) */
@@ -348,10 +402,14 @@ int main(int argc, char **argv)
             int k = (int)m.w[1];
             r = 0;
             if (k == MK_VOLUP || k == MK_VOLDOWN) { volume((vol & 0xFF) + (k == MK_VOLUP ? 5 : -5)); break; }
-            kpid = wpid; paused = k == MK_PAUSE;
-            skip = k == MK_STOP || k == MK_NEXT || k == MK_PREV ? k : 0;
-            msg_t a = { .w = { 0, (uint64_t)skip } };   /* a held writer: goes on, or is told */
-            if (!paused && out.tok) { ipc_reply(out.tok, &a); out.tok = 0; skip = 0; }
+            if (!last) break;
+            last->paused = k == MK_PAUSE;
+            last->key = k == MK_STOP || k == MK_NEXT || k == MK_PREV ? k : 0;
+            if (!last->paused && last->tok) {        /* a held writer: goes on, or is told */
+                msg_t a = { .w = { 0, (uint64_t)last->key } };
+                ipc_reply(last->tok, &a);
+                last->tok = last->key = 0;
+            }
             break;
         }
         case AUDIO_OUT: {                        /* (scanned again: a monitor or headphones gone send the sound back to analog) */
@@ -368,6 +426,23 @@ int main(int argc, char **argv)
             if (k >= 0 && k != (bt ? nsink + 1 : sel)) output(k);
             msg_t a = { .w = { (uint64_t)(bt ? nsink + 1 : sel), (uint64_t)(nsink + 1 + hb) }, .sbuf = names, .slen = (uint64_t)(e - names) };
             ipc_reply(from, &a);
+            continue;
+        }
+        case AUDIO_APP: {
+            char list[NAPP * 28], *e = list;
+            uint64_t t = sys_clock();
+            mk_ident_t me, it;
+            r = m.w[1] ? -ESRCH : 0;
+            for (app_t *a = app; a < app + NAPP; a++) {
+                if (!a->pid || (!a->tok && t - a->used > 10000000000)) continue;
+                if (!m.w[1]) { e += fmt(e, a->pid, ' '); e += fmt(e, a->gain, '\n'); r++; }
+                else if (a->pid == (long)m.w[1]) {
+                    r = sys_ident((int)m.pid, &me) || (me.uid && (sys_ident((int)a->pid, &it) || it.uid != me.uid)) ? -EPERM : 0;
+                    if (!r) a->gain = m.w[2] > 100 ? 100 : (int)m.w[2];
+                }
+            }
+            msg_t q = { .w = { (uint64_t)r }, .sbuf = list, .slen = (uint64_t)(e - list) };
+            ipc_reply(from, &q);
             continue;
         }
         default: r = -ENOSYS;

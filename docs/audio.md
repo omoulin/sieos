@@ -7,8 +7,9 @@ and `ich9-intel-hda` with their codecs, and PC chipsets up to Raptor Lake
 (the target laptop's controller, PCI 00:1f.3; the Surface Pro 7's,
 8086:34c8, in HDA mode: [surface-pro-7.md](surface-pro-7.md#sound)) with a
 Realtek-style codec.
-One output and one input stream, 48 kHz, 16-bit, stereo: no mixing of
-several programs, no other rates (convert files beforehand). The output
+One output and one input stream, 48 kHz, 16-bit, stereo. Several programs
+can play at once, each at its own volume; a program with sound at another
+rate converts it (`play` does, for WAV files). The output
 goes to the speakers (analog) by default, or to an HDMI or DisplayPort
 monitor with sound: one lit by the Intel display (igfx.c), or one the
 firmware lit on the NVIDIA GPU (see [HDMI and DisplayPort](#hdmi-and-displayport)),
@@ -16,7 +17,7 @@ or to Bluetooth headphones (see [Bluetooth](#bluetooth)).
 
 ```
    play x.wav ──AUDIO_WRITE (the frames)──► audiod ──► the output ring (DMA) ──► codec ──► speaker / headphones
-                 the kernel copies them straight into the ring: rbuf is its free room
+                 at most 32 KiB at a time, added to what other programs put there
    rec y.wav  ◄──AUDIO_READ (the frames)─── audiod ◄── the input ring (DMA) ◄── codec ◄── microphone / line in
                  the reply's sbuf is the ring itself
 ```
@@ -25,12 +26,13 @@ or to Bluetooth headphones (see [Bluetooth](#bluetooth)).
 
 | | |
 |---|---|
-| `play FILE.wav...` | plays WAV files (48 kHz, 16-bit, stereo PCM; others are refused), one after the other; media keys pause it, skip, stop it |
+| `play FILE.wav...` | plays WAV files (PCM, 8 to 32 bits, mono or stereo, 4 to 192 kHz: brought to 48 kHz along a cubic curve), one after the other; media keys pause it, skip, stop it |
 | `rec FILE.wav [SECONDS]` | records that long (default 5 s) into a WAV file |
 | `vol [0-100\|mute]` | shows or sets the volume; a number also unmutes |
 | `vol out [N]` | lists the outputs (0 the speakers, then each monitor with sound, then connected Bluetooth headphones, by name; `*` the one playing), or plays to output N |
+| `vol app [PID N]` | the programs that play, or just did, and each one's own volume; with a pid and a number, sets it (one's own programs; root: any) |
 
-They are one program (`user/play/play.c`, 2.1 KB of code) under three names.
+They are one program (`user/play/play.c`) under three names.
 Ctrl-C stops `play` and `rec`. Settings has the volume too (Sound: Mute,
 25-100%), and, when a monitor with sound is there, the output (Sound:
 Output: Speakers / the monitor's name). The choice lasts until audiod
@@ -41,7 +43,8 @@ speakers the next time the outputs are asked.
 
 `user/audiod/audiod.c` (controllers, streams, the port) and `codec.c`
 (the codecs, through verbs only), port `"audio"` (protocol in
-`include/mk/proto.h`: `AUDIO_WRITE`, `AUDIO_READ`, `AUDIO_VOL`, `AUDIO_OUT`, `AUDIO_KEY`). init starts it when a program
+`include/mk/proto.h`: `AUDIO_WRITE`, `AUDIO_READ`, `AUDIO_VOL`, `AUDIO_OUT`, `AUDIO_KEY`,
+`AUDIO_APP`). init starts it when a program
 first looks the port up, and keeps it (the volume lives there; it is not
 saved across a reboot). With no controller it ends with status 2 and init
 gives up on it: clients get "no sound card".
@@ -84,6 +87,12 @@ gives up on it: clients get "no sound card".
   (what the codec still buffers). Recording runs while someone reads and
   stops when the ring is nearly full (nobody reads). A write that finds
   no room waits for the next period.
+- **Mixing:** each program that writes (up to 16) has its own place in the
+  output ring. What it sends lands in a buffer of audiod's, then is added
+  to the samples already there, at the program's volume, and held within
+  16 bits. A program that starts, or comes late, goes on 43 ms ahead of
+  what plays now; one that keeps up is never moved, so its sound is
+  unbroken. Bluetooth headphones are not mixed: each write goes on to btd.
 - **Media keys** (`AUDIO_KEY`, `MK_...`: the AV/C operation ids, so btd
   passes a headset's buttons on unchanged; [bluetooth.md](bluetooth.md#remote-control-avrcp)).
   Pause: the writer's next `AUDIO_WRITE` is held (nothing taken; the
@@ -91,12 +100,12 @@ gives up on it: clients get "no sound card".
   next, previous: the writer's next write is answered with nothing taken
   and the key in `w[1]`; `play` then ends, goes to the next file, or the
   one before (or the same again). Volume up/down: 5 points. The keys are
-  for the process writing then: a write from another one forgets them (a
-  new `play` is not paused by an old key).
+  for the program that started playing last (a write after 2 s without any
+  is a start, and forgets an old key: a new `play` is not paused by it).
 
 Sizes (x86-64, gcc -O2): audiod.o 10.5 KB of code with HDMI/DP and two
 controllers (6.4 KB before them; the program 24 KB with the library),
-play.o 2.1 KB; Settings 0.5 KB for the volume, the output row added
+play.o 2.1 KB (both before mixing and other rates); Settings 0.5 KB for the volume, the output row added
 nothing measurable. RAM: 260 KiB of DMA memory (two rings, one page per
 controller for CORB, RIRB and the buffer lists).
 
@@ -168,7 +177,7 @@ play to them when they connect (`AUDIO_OUT` with `AUDIO_BT`); audiod also
 picks them at start if they are there. Then the output stream of the
 controller stops and each `AUDIO_WRITE` goes on to btd's port `btaudio`
 (root only), with the volume in `w[1]`: the kernel copies the frames
-from where they landed in audiod's ring into btd's, the one copy more
+from where they landed in audiod into btd's, the one copy more
 than for the speakers. btd encodes them (SBC), paces them by the media
 clock and holds the answer while its 170 ms ring is full, which paces
 the client. The volume is applied in the encoder, or, when the headset
@@ -186,9 +195,15 @@ keys and the volume to btd +0.6 KB, play +0.3 KB.
 `make audio-test` (`tools/audiotest.py`; `Q35=1`: the q35 machine and its
 ich9-intel-hda): QEMU's `hda-duplex` writing to a WAV file (`-audiodev
 wav`): `vol`, a 1 s 1 kHz tone played and found unbroken, sample for
-sample, in QEMU's file; `vol mute` and a silent second play; then, in a
-second boot (QEMU's `wav` backend has no input), `rec` for 2 s from the
-`none` backend: a WAV file of exactly 2 s. Also passed with `hda-micro`.
+sample, in QEMU's file; `vol mute` and a silent second play; in a second
+boot two programs at once, a 600 Hz tone (mono, 24 bits, 44.1 kHz) and a
+2 kHz one, both found together in QEMU's file with nothing between them;
+then (QEMU's `wav` backend has no input) `rec` for 2 s from the `none`
+backend: a WAV file of exactly 2 s.
+
+`make run` gives QEMU a sound card heard on the host: through PipeWire or
+PulseAudio, whichever runs, else ALSA. `make run SOUND=` is without one,
+`SOUND=NAME` takes another of `qemu-system-x86_64 -audiodev help`.
 
 `make hdmi-test` (part of `audio-test`; `tests/hdmi/test.c`, on the
 host): QEMU has no HDMI codec, so `codec.c` runs against the laptop's

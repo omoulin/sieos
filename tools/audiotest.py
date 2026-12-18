@@ -20,8 +20,16 @@ tone, captured, recorded = d + "/tone.wav", d + "/audio-out.wav", d + "/audio-re
 with wave.open(tone, "wb") as w:                  # 1 s of 1 kHz, both channels, half of full scale
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
     w.writeframes(array.array("h", (int(16384 * math.sin(2 * math.pi * 1000 * i / 48000)) for i in range(48000) for _ in (0, 1))).tobytes())
-subprocess.run([host + "/siefs", image, "put", tone, "/tmp/t/tone.wav"], check=True)
-subprocess.run([host + "/siefs", image, "chmod", "644", "/tmp/t/tone.wav"], check=True)
+low, high = d + "/tone-low.wav", d + "/tone-high.wav"
+with wave.open(low, "wb") as w:                   # 2 s of 600 Hz, one channel, 44.1 kHz, 24 bits
+    w.setnchannels(1); w.setsampwidth(3); w.setframerate(44100)
+    w.writeframes(b"".join(int(2 ** 21 * math.sin(2 * math.pi * 600 * i / 44100)).to_bytes(3, "little", signed=True) for i in range(88200)))
+with wave.open(high, "wb") as w:                  # 2 s of 2 kHz, 48 kHz
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+    w.writeframes(array.array("h", (int(8192 * math.sin(2 * math.pi * 2000 * i / 48000)) for i in range(96000) for _ in (0, 1))).tobytes())
+for p, to in (tone, "tone"), (low, "low"), (high, "high"):
+    subprocess.run([host + "/siefs", image, "put", p, f"/tmp/t/{to}.wav"], check=True)
+    subprocess.run([host + "/siefs", image, "chmod", "644", f"/tmp/t/{to}.wav"], check=True)
 if os.path.exists(captured): os.remove(captured)
 out, fails, qemu = b"", 0, None
 import atexit
@@ -107,7 +115,26 @@ ok("QEMU's output: 1 s of a 1 kHz tone, unbroken", abs(len(seg) - 48000) < 100 a
 ok("muted: the second play is silent", len(rest) > 44000 and max(map(abs, rest), default=0) < 100,
    f"{len(rest)} samples after the tone, peak {max(map(abs, rest), default=0)}")
 
-# 2: recording (from QEMU's "none" backend: silence, in real time)
+# 2: two programs at once, one of them mono at 44.1 kHz, then one made quieter
+boot("wav,id=snd,out.frequency=48000,path=" + captured)
+login()
+run("vol 100")
+run("play /tmp/t/low.wav &")
+r = run("play /tmp/t/high.wav")
+time.sleep(1.2)
+a = run("vol app")
+stop()
+ok("two programs play at once", "play:" not in r.replace("play /tmp", "") and a.count("at 100%") == 2, a.strip()[-200:])
+with wave.open(captured) as w: x = array.array("h", w.readframes(w.getnframes()))[0::2]
+def spectrum(hz, n=4800): return [power(x[i:i + n], hz) for i in range(0, len(x) - n, n)]
+lo, hi, no = spectrum(600), spectrum(2000), spectrum(1300)
+both = [i for i in range(len(lo)) if lo[i] > 1e6 and hi[i] > 1e6]
+clean = [i for i in both if no[i] < lo[i] / 1e4]
+ok("QEMU's output: both tones together, nothing else", len(both) >= 12 and len(clean) >= len(both) - 3,
+   f"{len(both) / 10} s together, {len(clean) / 10} s clean; 600 Hz for {sum(v > 1e6 for v in lo) / 10} s, 2 kHz for {sum(v > 1e6 for v in hi) / 10} s")
+ok("the 44.1 kHz file plays at its own speed", 1.8 <= sum(v > 1e6 for v in lo) / 10 <= 2.2)
+
+# 3: recording (from QEMU's "none" backend: silence, in real time)
 boot("none,id=snd,in.frequency=48000")
 login()
 t0 = time.time()
