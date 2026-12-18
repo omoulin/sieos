@@ -67,6 +67,14 @@ typedef struct { WPEToplevelClass parent; } SieToplevelClass;
 G_DEFINE_FINAL_TYPE(SieToplevel, sie_toplevel, WPE_TYPE_TOPLEVEL)
 
 static long atlas(sieos_msg_t *m) { return sieos_call("atlas", m); }
+void sieos_main_do(GSourceFunc fn, gpointer data, GDestroyNotify done)
+{
+    GSource *s = g_idle_source_new();
+    g_source_set_priority(s, G_PRIORITY_DEFAULT);
+    g_source_set_callback(s, fn, data, done);
+    g_source_attach(s, NULL);
+    g_source_unref(s);
+}
 static guint32 now_ms(void) { return (guint32)(g_get_monotonic_time() / 1000); }
 
 static void damage(SieToplevel *t, const atlas_rect_t *r, int n)
@@ -297,7 +305,7 @@ static gpointer reader(gpointer data)
         b->t = t;
         sieos_msg_t m = { .w = { ATLAS_WIN_EVENT, (uint64_t)t->win }, .rbuf = b->ev, .rlen = sizeof b->ev };
         long n = b->n = atlas(&m);
-        g_main_context_invoke_full(0, G_PRIORITY_DEFAULT, deliver, b, g_free);   /* (b is the main loop's now) */
+        sieos_main_do(deliver, b, g_free);   /* (b is the main loop's now) */
         if (n < 0) return 0;
     }
 }

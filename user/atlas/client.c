@@ -198,8 +198,11 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         size_t size = ((size_t)w * h * 4 + 4095) & ~(size_t)4095;
         void *p = w > 0 && h > 0 ? sys_shm_map(m->w[2], 0, PROT_READ) : 0;
         if (!p || (long)p < 0) { r = -EINVAL; break; }
-        unmap(c);
+        void *old = c->px;
+        size_t on = c->bsize;
         c->px = p; c->bw = w; c->bh = h; c->bsize = size; c->shm = m->w[2];
+        atlas_rebuild();                               /* (the pointer's moves draw from the last list: it named the old pixels) */
+        if (old) sys_munmap(old, on, 0);
         break;
     }
     case ATLAS_WIN_DAMAGE: {

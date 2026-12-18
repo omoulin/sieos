@@ -11,6 +11,10 @@
 #include <wpe/wpe-platform.h>
 
 WPEDisplay  *sieos_display_new(void);
+/* fn(data) in the main loop, from another thread, in order. (Not
+ * g_main_context_invoke: until the loop runs, that calls fn at once, in the
+ * thread that asks.) */
+void sieos_main_do(GSourceFunc fn, gpointer data, GDestroyNotify done);
 /* A window on the desktop for up to max_views views (wpe_view_set_toplevel). */
 WPEToplevel *sieos_toplevel_new(WPEDisplay *display, const char *title, guint max_views);
 /* Where each view goes: called when the window gets a size (and at once,

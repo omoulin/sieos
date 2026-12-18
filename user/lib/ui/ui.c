@@ -410,7 +410,13 @@ void ui_flush(ui_app *a)
     if (a->layout) ui_relayout(a);
     if (!a->ndmg) return;
     atlas_rect_t r[NDMG];
-    int n = a->ndmg;
+    int n = 0;
+    for (int i = 0; i < a->ndmg; i++) {                  /* (noted before the window became smaller: only what is left of it) */
+        int *d = a->dmg[i];
+        if (d[2] > a->W) d[2] = a->W;
+        if (d[3] > a->H) d[3] = a->H;
+        if (d[0] < d[2] && d[1] < d[3]) memmove(a->dmg[n++], d, sizeof a->dmg[0]);
+    }
     for (int i = 0; i < n; i++) {
         int *d = a->dmg[i];
         r[i].x0 = d[0]; r[i].y0 = d[1]; r[i].x1 = d[2]; r[i].y1 = d[3];

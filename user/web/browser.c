@@ -189,7 +189,7 @@ static gpointer reader(gpointer data)
     for (;;) {
         batch_t *b = g_new0(batch_t, 1);
         int n = b->n = ui_wait(app, b->ev, 64);
-        g_main_context_invoke_full(0, G_PRIORITY_DEFAULT, deliver, b, g_free);
+        sieos_main_do(deliver, b, g_free);
         if (n < 0) return 0;
     }
 }

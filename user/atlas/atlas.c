@@ -926,6 +926,7 @@ static void build(void)
     dl_pointer(ptr_x, ptr_y);
 }
 
+void atlas_rebuild(void) { build(); }                    /* (the list of what is drawn made again, nothing shown) */
 void redraw(void)
 {
     uint64_t t0 = sys_clock();
