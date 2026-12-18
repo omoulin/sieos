@@ -381,8 +381,8 @@ kind=terminal
 | `kind` | `terminal`: runs in a new terminal; `editor`: opens the editor on an empty, untitled file; `settings`: opens Settings; `git`: the Git window; `mail`: opens Mail; `camera`: the Camera window; `install`: the Install window ([install.md](install.md)); `window`: a program that opens its own window (the web browser): its terminal waits minimized |
 
 - Everyone's apps are in `/etc/apps`: Shell, Assistant chat, Text editor,
-  Settings, Mail, Camera, Services, Hello, Fetch a web page, Disk benchmark, Git,
-  Install; the add-on packages bring theirs: Web, Python, Scriptures
+  Settings, Mail, Camera, Services, Packages, Hello, Fetch a web page, Disk
+  benchmark, Git, Install; the add-on packages bring theirs: Web, Python, Scriptures
   ([packages.md](packages.md), [scriptures.md](scriptures.md)). Yours are
   any `.app` file in your home folder (the strip and Files find them).
 - Starting an app opens a terminal **as you**; its shell runs the app's

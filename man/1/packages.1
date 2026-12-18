@@ -1,0 +1,29 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/packages/packages.c
+.TH PACKAGES 1
+.SH NAME
+packages \- add-on packages in a window
+.SH SYNOPSIS
+.B packages
+.RB [ \-v ]
+.SH DESCRIPTION
+.B packages
+shows the repository's packages and the installed ones, and installs,
+upgrades and removes them with
+.BR pkg (1).
+Type in
+.B Find
+to show only some. A double click installs or upgrades.
+.PP
+Each change asks for root's password, unless you are root. A window closed
+during a change does not stop it.
+.PP
+Ctrl+R reads the repository again, Ctrl+Q quits. A right click on the list
+opens its menu.
+.TP
+.B \-v
+Say what happens on the serial console (for tests).
+.SH EXIT STATUS
+0; 1 without a desktop.
+.SH SEE ALSO
+.BR pkg (1)

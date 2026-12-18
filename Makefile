@@ -54,6 +54,7 @@ BINS    += dmesg                       # the log since boot; at boot, saved to /
 BINS    += $(if $(filter x86_64,$(ARCH)),i2chid acpid ipts install)   # install: SIEOS onto a PC's NVMe drive (UEFI)  # laptops' I2C touchpads; ACPI: power, battery, lid, sleep
 ULIBOBJ += $(if $(filter x86_64,$(ARCH)),aml)       # the AML interpreter they share
 BINS    += pkg                          # add-on packages: install, remove, list (docs/packages.md)
+BINS    += packages                     # ... and their window (user/packages)
 BINS    += btd bt                       # Bluetooth: the server and the command
 BINS    += man                          # the manual (man/, installed in /usr/share/man: tools/man.py)
 BINS    := $(filter-out $(KARCH_NOBINS),$(BINS))
@@ -1054,4 +1055,8 @@ repo-arch: $(foreach p,$(REPOPKGS),$(PKGDIR)/$(p).pkg)
 repo-test: all
 	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
 	python3 tools/repotest.py $(SMP) $(B)/test.img repo/$(ARCH) $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) -display none -vga none -serial stdio
-.PHONY: repo repo-arch repo-test
+# pkg-gui-test: the Packages window against the same (tools/pkgguitest.py)
+pkg-gui-test: all
+	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
+	python3 tools/pkgguitest.py $(SMP) $(B)/screens-pkg $(B)/test.img repo/$(ARCH) $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) $(SCREEN) -display none -serial stdio
+.PHONY: repo repo-arch repo-test pkg-gui-test

@@ -18,7 +18,7 @@ installed when wanted, removed exactly.
 | `model` | the assistant's model in `/models` (the PC's SmolLM2-1.7B; on arm64 the Pis' SmolLM2-360M) | 1 GB (386 MB) | the same |
 
 A desktop entry (`/etc/apps/*.app`) comes with its package: Web.app is in
-the menu only when `web` is installed (from the next login). A command of
+the menu only when `web` is installed. A command of
 a package that is not installed says which package it is in
 (`/etc/pkg.cmds`):
 
@@ -37,6 +37,24 @@ pkg search              # what the repository has (pkg search browser: those wit
 pkg install python      # by name, as root
 pkg upgrade             # every installed package it has a newer version of (pkg upgrade python: one)
 ```
+
+## The Packages window
+
+*Packages* in the desktop's menu (`/bin/packages`, `user/packages`) does the
+same with the mouse: the repository's packages and the installed ones, a
+filter, **Install**, **Upgrade**, **Remove**, **Upgrade all**, **From a
+file...** and **Refresh**; a double click installs or upgrades.
+
+![the Packages window](screens/packages.png)
+
+It runs `/bin/pkg` and reads what it prints, so there is one installer.
+Looking is done as you; a change asks for root's password each time (it is
+handed to the accounts server, which starts `pkg` as root, as `su` does;
+wiped at once), unless you are root. `pkg -p` adds the `progress N` lines
+its bar follows. Closing the window does not cut an installation short.
+A program installed is in the desktop's menu at once.
+
+## The repository's folder
 
 The folder `repo/` of the source is that site folder, as it is served:
 
@@ -145,7 +163,9 @@ if they are empty. A file two packages carry (the fonts `web` and
 `make repo-test` (`tools/repotest.py`) serves a copy of `repo/` from the
 host and runs `pkg` on SIEOS against it: search, install by name, upgrade,
 damaged, swapped and cut-short packages, a cut-short index. `make py-test`
-installs from a URL and a file.
+installs from a URL and a file. `make pkg-gui-test` (`tools/pkgguitest.py`)
+uses the Packages window: a wrong password, install, upgrade, a damaged
+package, remove, the window closed meanwhile, no repository.
 
 ## Sizes
 

@@ -150,7 +150,7 @@ void *data)` (`ui_fn`), given with the widget or later with `ui_on`.
 | `ui_button(parent, text, fn, d)` | a pill like atlas's; Space or Enter when it has the keys |
 | `ui_toggle(parent, text, on, fn, d)` | a button that stays in (value 1) |
 | `ui_check(parent, text, on, fn, d)` | a check box |
-| `ui_field(parent, text, fn, d)` | one line of text: the cursor (Left, Right, Home, End), a selection (drag, double click, Ctrl+A), Backspace, Delete, the clipboard (Ctrl+C, X, V); `fn` on Enter; `ui_field_select(w, from, to)` |
+| `ui_field(parent, text, fn, d)` | one line of text: the cursor (Left, Right, Home, End), a selection (drag, double click, Ctrl+A), Backspace, Delete, the clipboard (Ctrl+C, X, V); `fn` on Enter; `ui_field_select(w, from, to)`; `ui_field_hide(w, 1)`: a password, shown as `*`, never copied, wiped when it changes |
 | `ui_progress(parent)` | a bar, 0..1000, or stripes for busy (-1) |
 | `ui_scrollbar(parent, dir, fn, d)`, `ui_scroll_range(w, total, page)` | a scroll bar: drag the thumb, click the track for a page, the wheel |
 | `ui_list(parent, ncol, titles, fn, d)` | rows and columns, a header, a scroll bar: rows from `ui_list_model(w, rows, cell, d)` (`cell(d, row, col)` gives each cell's text, asked only for rows shown: any number of rows); `ui_list_widths(w, chars)`; `ui_list_on_select(w, fn, d)` when the chosen row changes; `fn` on Enter or a double click; Up, Down, Page Up and Down, Home, End, the wheel |
@@ -213,6 +213,10 @@ second WebKit view that drew it.
   size, quit Ctrl+Q; find in the page later) and the page in a canvas,
   WebKit's view drawn straight into its pixels (`sieos_toplevel_new_hosted`
   in `user/web/platform`), in its real colours.
+- **Packages** (`user/packages/packages.c`, [packages.md](packages.md)): a
+  list, a filter, a hidden field for root's password, a progress bar; its
+  main thread waits on one port for the window's input (from a thread in
+  `ui_wait`), for the output of `pkg`, and for its end.
 - **Scriptures** (`user/scriptures/`) keeps its upstream core, which has
   its own widgets and draws atlas's look itself (`draw.c`, `ui.c`). It
   could adopt the toolkit in two steps without touching that core: its

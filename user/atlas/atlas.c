@@ -54,7 +54,7 @@
 #define HIST 500                    /* lines kept per terminal, scrollback included */
 #define MAXITEM 256
 #define MAXTERM 8
-#define MAXAPP 16
+#define MAXAPP 32
 #define W_EDIT MAXTERM              /* window ids: 0..MAXTERM-1 terminals, then these */
 #define W_SIA (MAXTERM + 1)
 #define W_SET (MAXTERM + 2)
@@ -124,7 +124,7 @@ static void geometry(void)
 /* ---- Menus: one at a time; entries with an icon, separators. */
 enum { A_SEP = 1, A_TERM, A_SIA, A_FILES, A_EDITOR, A_SETTINGS, A_PINS, A_RUNAPP, A_WINDOW, A_LOGOUT,
        A_MIN, A_ZOOM, A_SENDWS, A_CLOSE, A_SLEEP, A_LOCK };
-#define MAXMENT 28
+#define MAXMENT 40
 #define MENH 36
 #define MENSEP 12
 static struct {
@@ -1514,6 +1514,7 @@ static void menu_starters(void)                          /* what every start men
 }
 static void main_menu(void)                              /* the Deskbar's: start, the apps, the windows, leave */
 {
+    scan_apps();                                         /* (a package may have come or gone) */
     menu_new("SIEOS", -2);
     menu_starters();
     int sep = 0;

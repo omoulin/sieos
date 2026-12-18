@@ -108,6 +108,7 @@ ui_widget  *ui_button(ui_widget *parent, const char *text, ui_fn fn, void *data)
 ui_widget  *ui_check(ui_widget *parent, const char *text, int on, ui_fn fn, void *data);
 ui_widget  *ui_toggle(ui_widget *parent, const char *text, int on, ui_fn fn, void *data);   /* a button that stays in */
 ui_widget  *ui_field(ui_widget *parent, const char *text, ui_fn fn, void *data);   /* one line; fn: Enter */
+void        ui_field_hide(ui_widget *w, int on);   /* a password: shown as *, not copied, wiped when it changes */
 void        ui_field_select(ui_widget *w, int from, int to);   /* (characters; -1: the end) */
 ui_widget  *ui_progress(ui_widget *parent);
 ui_widget  *ui_scrollbar(ui_widget *parent, int dir, ui_fn fn, void *data);

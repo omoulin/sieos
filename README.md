@@ -239,6 +239,7 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make net-test` / `net-crypto-test` | the network end to end / its crypto against official vectors |
 | `make ssh-test` | ssh and sshd against OpenSSH, both ways |
 | `make repo-test` | the package repository: `pkg search`, `install NAME`, `upgrade`, damaged packages refused |
+| `make pkg-gui-test` | the Packages window: install, upgrade, remove, root's password, a damaged package |
 | `make py-test` | `/bin/python`: its package (`pkg install` from a URL and a file, a damaged one refused, `pkg remove`), `-c`, scripts, files, modules, the prompt, sockets and TLS |
 | `make mail-test` | Mail (the window and `/bin/mail`) against IMAP, POP3 and SMTP servers on the host, over TLS |
 | `make pi4-test` | (ARCH=arm64) the boot and crash test on QEMU's Pi 4 |

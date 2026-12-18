@@ -218,6 +218,12 @@ static void forget(ui_app *a, ui_widget *w)            /* (a widget going away: 
     if (inside(a->pressed, w)) a->pressed = 0;
     if (inside(a->click_w, w)) a->click_w = 0;
 }
+void ui_forget_text(ui_widget *w)
+{
+    if (w->cls->focusable == 3 && w->gap) for (volatile char *p = w->text; p && *p; p++) *p = 0;
+    free(w->text);
+    w->text = 0;
+}
 void ui_destroy(ui_widget *w)
 {
     if (!w) return;
@@ -232,15 +238,16 @@ void ui_destroy(ui_widget *w)
         if (w->parent->last == w) w->parent->last = prev;
     }
     if (w->cls->free) w->cls->free(w);
-    free(w->ext); free(w->text); free(w);
+    ui_forget_text(w); free(w->ext); free(w);
     a->layout = 1;
 }
 
 void ui_set_text(ui_widget *w, const char *t)
 {
     if (!strcmp(w->text, t ? t : "")) return;
-    free(w->text);
+    ui_forget_text(w);
     w->text = ui_strdup(t);
+    if (w->cls->focusable == 3) { w->a = w->b = (int)strlen(w->text); w->c = 0; }   /* (a field's cursor: in the new text) */
     w->app->layout = 1;                                   /* (its size may change) */
 }
 const char *ui_text(ui_widget *w) { return w->text; }

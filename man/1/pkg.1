@@ -17,6 +17,9 @@ pkg \- add-on packages
 .I name
 .br
 .B pkg list
+.br
+.B pkg \-p
+.I command
 .SH DESCRIPTION
 .B pkg
 adds and removes what is not in the base system: Python, Scriptures, the
@@ -46,6 +49,12 @@ Exactly what the package installed. A file another package has too stays.
 .TP
 .B list
 The installed packages: version and size.
+.TP
+.B \-p
+Say how far it is:
+.B progress
+.IR n ,
+0 to 1000 for each package.
 .SH FILES
 .TP
 .I /etc/pkg.conf
@@ -63,6 +72,7 @@ not installed.
 .SH EXIT STATUS
 0; 1 if it failed (or a search found nothing); 2 for a wrong command line.
 .SH SEE ALSO
+.BR packages (1),
 .BR fetch (1),
 .BR python (1),
 .BR scriptures (1)

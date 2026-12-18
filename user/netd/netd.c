@@ -228,6 +228,7 @@ typedef struct sock {
     uint32_t rip;
     /* TCP */
     uint32_t iss, snd_una, snd_nxt, snd_wnd, rcv_nxt, mss, cwnd, ssthresh, dupacks;
+    uint32_t told;                               /* the end of the window last announced */
     int snd_wscale, closing, eof, fin_sent, retries, need_ack;
     int64_t rto, srtt, rttvar, rtx_at, timed_at, tw_at;   /* ns; 0 = not set */
     uint32_t timed_seq;
@@ -322,7 +323,7 @@ static void tcp_raw(uint32_t src_ip, uint32_t dst, uint16_t sport, uint16_t dpor
 
 static void tcp_seg(sock_t *s, uint32_t seq, int flags, const uint8_t *data, size_t n)
 {
-    uint8_t opt[12];
+    uint8_t opt[12] = { 0 };
     size_t ol = 0;
     if (flags & SYN) {                           /* MSS, window scale */
         opt[0] = 2; opt[1] = 4; p16(opt + 2, MSS_OURS);
@@ -332,6 +333,7 @@ static void tcp_seg(sock_t *s, uint32_t seq, int flags, const uint8_t *data, siz
     uint32_t win = flags & SYN ? (rcv_window(s) << RCV_WSCALE > 65535 ? 65535 : rcv_window(s) << RCV_WSCALE) : rcv_window(s);
     tcp_raw(my_ip, s->rip, s->lport, s->rport, seq, s->rcv_nxt, flags | (flags & SYN && s->state == T_SYN_SENT ? 0 : ACK),
             win, opt, ol, data, n);
+    s->told = s->rcv_nxt + (flags & SYN ? win : win << RCV_WSCALE);
     s->need_ack = 0;
 }
 
@@ -393,11 +395,13 @@ static void deliver_data(sock_t *s)                  /* wake a reader if there i
     if (!s->rd.token || (!s->rcv.len && !s->eof)) return;
     uint32_t n = s->rcv.len < s->rd.max ? s->rcv.len : (uint32_t)s->rd.max;
     ring_get(&s->rcv, 0, outbuf, n);
-    uint32_t before = rcv_window(s);
     ring_drop(&s->rcv, n);
     answer(s->rd.token, n, 0, 0, outbuf, n);
     s->rd.token = 0;
-    if (before < 2 * s->mss / (1 << RCV_WSCALE) + 1 && rcv_window(s) > before)   /* window opened: say so */
+    /* The window opened: say so once it is worth it (RFC 1122, 4.2.3.3) against
+     * what the sender was last told: it may have stopped before using it all. */
+    uint32_t room = rcv_window(s) << RCV_WSCALE, told = s->told - s->rcv_nxt;
+    if (room > told && (room - told >= s->rcv.size / 2 || (told < 2 * s->mss && room - told >= s->mss)))
         tcp_seg(s, s->snd_nxt, 0, 0, 0);
 }
 

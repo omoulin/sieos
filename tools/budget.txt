@@ -48,6 +48,7 @@ mail          elf      108K    124K
 make          elf       43K     46K
 netd          elf       39K     48K
 pkg           elf       87K    102K
+packages      elf       83K    104K
 play          elf       16K     20K
 racey         elf       15K     17K
 sh            elf       34K     41K

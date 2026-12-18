@@ -99,6 +99,7 @@ void ui_box_measure(ui_widget *w);
 void ui_box_arrange(ui_widget *w);
 void ui_box_draw(ui_widget *w);
 void ui_trash(ui_widget *w);
+void ui_forget_text(ui_widget *w);     /* its text freed (a hidden field's: wiped first) */
 int  ui_double(ui_widget *w);          /* a press now: the second of a double click? */
 
 /* drawing, in the window's pixels, clipped to app->cx0.. */

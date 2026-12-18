@@ -28,6 +28,7 @@ $(B)/$(1).elf: $(B)/user/$(1).o $(UI_LIB) $(UCORE:%=$(B)/user/lib/%.o) $(ULIB) u
 $(B)/user/$(1).o: include/sieos/ui.h
 endef
 $(eval $(call ui_prog,uidemo))
+$(eval $(call ui_prog,packages))
 
 # ---- libui-posix.a: the same for libposix programs (C or C++: the web browser)
 UI_PX_OBJ := $(UI_SRC:%=$(WB)/ui/%.o) $(WB)/ui/fontsans.o $(WB)/ui/sans.o

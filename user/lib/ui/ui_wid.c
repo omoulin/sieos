@@ -121,47 +121,61 @@ ui_widget *ui_check(ui_widget *parent, const char *text, int on, ui_fn fn, void 
     return w;
 }
 
-/* ---- Text field: one line; a = the cursor, b = the selection's other end, c = the first character shown. */
+/* ---- Text field: one line; a = the cursor, b = the selection's other end, c = the first character shown;
+ * gap = 1: hidden (a password). */
+static const char *field_text(ui_widget *w)             /* as it shows */
+{
+    static char dots[256];
+    if (!w->gap) return w->text;
+    int n = len(w->text);
+    if (n > (int)sizeof dots - 1) n = sizeof dots - 1;
+    memset(dots, '*', (size_t)n);
+    dots[n] = 0;
+    return dots;
+}
 static void field_measure(ui_widget *w) { w->mw = ui_tw(A, 16) + ui_sc(A, 28); w->mh = ui_sc(A, 44); }
 static int field_at(ui_widget *w, int x)                /* the character boundary nearest x */
 {
-    int n = len(w->text), dx = x - w->x - ui_sc(A, 14), k = w->c;
-    while (k < n && ui_sw(A, w->text + w->c, k + 1 - w->c) - ui_sw(A, w->text + k, 1) / 2 <= dx) k++;
+    const char *t = field_text(w);
+    int n = len(t), dx = x - w->x - ui_sc(A, 14), k = w->c;
+    while (k < n && ui_sw(A, t + w->c, k + 1 - w->c) - ui_sw(A, t + k, 1) / 2 <= dx) k++;
     return k;
 }
 static void field_show(ui_widget *w)                    /* scroll so the cursor shows */
 {
     int room = w->w - ui_sc(A, 28);
     if (w->a < w->c) w->c = w->a;
-    while (w->c < w->a && ui_sfit(A, w->text + w->c, w->a - w->c, room) < w->a - w->c) w->c++;
+    while (w->c < w->a && ui_sfit(A, field_text(w) + w->c, w->a - w->c, room) < w->a - w->c) w->c++;
     if (w->c < 0) w->c = 0;
 }
 static void field_draw(ui_widget *w)
 {
+    const char *t = field_text(w);
     int r = ui_sc(A, 10), px = w->x + ui_sc(A, 14), f = focused(w) || (A->focus == w && w->d);
-    int ty = w->y + (w->h - A->chh) / 2, n = len(w->text), s0 = w->a < w->b ? w->a : w->b, s1 = w->a < w->b ? w->b : w->a;
+    int ty = w->y + (w->h - A->chh) / 2, n = len(t), s0 = w->a < w->b ? w->a : w->b, s1 = w->a < w->b ? w->b : w->a;
     ui_rrect(A, w->x, w->y, w->x + w->w, w->y + w->h, r, TH->field);
     ui_frame(A, w->x, w->y, w->x + w->w, w->y + w->h, r, f ? 2 * line_w(A) : 1, f ? TH->accent : TH->line);
     int cx0 = A->cx0, cx1 = A->cx1;                      /* (the text stays inside the frame) */
     if (A->cx0 < w->x + ui_sc(A, 8)) A->cx0 = w->x + ui_sc(A, 8);
     if (A->cx1 > w->x + w->w - ui_sc(A, 8)) A->cx1 = w->x + w->w - ui_sc(A, 8);
     if (s1 > s0 && A->focus == w) {
-        int v0 = s0 > w->c ? s0 : w->c, a = px + ui_sw(A, w->text + w->c, v0 - w->c), b = px + ui_sw(A, w->text + w->c, s1 - w->c);
+        int v0 = s0 > w->c ? s0 : w->c, a = px + ui_sw(A, t + w->c, v0 - w->c), b = px + ui_sw(A, t + w->c, s1 - w->c);
         ui_fill(A, a, ty - ui_sc(A, 2), b, ty + A->chh + ui_sc(A, 2), TH->sel);
     }
-    if (n) ui_text_draw(A, px, ty, w->text + w->c, n - w->c, w->flags & F_OFF ? TH->dim : TH->text, w->x + w->w);
-    if (focused(w)) { int x = px + ui_sw(A, w->text + w->c, w->a - w->c); ui_fill(A, x - 1, ty - ui_sc(A, 2), x - 1 + 2 * line_w(A), ty + A->chh + ui_sc(A, 2), TH->accent); }
+    if (n) ui_text_draw(A, px, ty, t + w->c, n - w->c, w->flags & F_OFF ? TH->dim : TH->text, w->x + w->w);
+    if (focused(w)) { int x = px + ui_sw(A, t + w->c, w->a - w->c); ui_fill(A, x - 1, ty - ui_sc(A, 2), x - 1 + 2 * line_w(A), ty + A->chh + ui_sc(A, 2), TH->accent); }
     A->cx0 = cx0; A->cx1 = cx1;
 }
 static void field_replace(ui_widget *w, const char *ins, int k)   /* the selection (or nothing at the cursor) becomes ins */
 {
     int n = len(w->text), s0 = w->a < w->b ? w->a : w->b, s1 = w->a < w->b ? w->b : w->a;
+    if (w->gap && n - (s1 - s0) + k > 255) return;
     char *t = malloc((size_t)(n - (s1 - s0) + k + 1));
     if (!t) return;
     memcpy(t, w->text, (size_t)s0);
     memcpy(t + s0, ins, (size_t)k);
     memcpy(t + s0 + k, w->text + s1, (size_t)(n - s1 + 1));
-    free(w->text);
+    ui_forget_text(w);
     w->text = t;
     w->a = w->b = s0 + k;
 }
@@ -190,7 +204,7 @@ static int field_event(ui_widget *w, const ui_event *e)
     else if (k == UI_KEY_HOME) w->a = w->b = 0;
     else if (k == UI_KEY_END) w->a = w->b = n;
     else if (k == UI_CTRL('a')) { w->b = 0; w->a = n; }
-    else if ((k == UI_CTRL('c') || k == UI_CTRL('x')) && sel) {
+    else if ((k == UI_CTRL('c') || k == UI_CTRL('x')) && sel && !w->gap) {
         int s0 = w->a < w->b ? w->a : w->b, s1 = w->a < w->b ? w->b : w->a;
         ui_clip_set(A, w->text + s0, s1 - s0);
         if (k == UI_CTRL('x')) field_replace(w, "", 0);
@@ -209,6 +223,7 @@ ui_widget *ui_field(ui_widget *parent, const char *text, ui_fn fn, void *data)
     if (w) { ui_on(w, fn, data); w->a = w->b = len(w->text); }
     return w;
 }
+void ui_field_hide(ui_widget *w, int on) { w->gap = on; ui_dirty(w); }
 void ui_field_select(ui_widget *w, int from, int to)
 {
     int n = len(w->text);
