@@ -386,6 +386,16 @@ static void blur(int xa, int xb, int ya, int yb, int sy, int n, int lo, int hi)
         uint32_t *q = gq + (j - qo) * qw;
         for (int i = si0; i < si1; i++) {
             int x0 = i * GQ > lo ? i * GQ : lo, x1 = i * GQ + GQ < hi ? i * GQ + GQ : hi, r = 0, g = 0, b = 0, k = (x1 - x0) * (y1 - y0);
+            if (k == GQ * GQ) {                       /* (a whole block, nearly all: red and blue side by side; 16 x 255 fits) */
+                uint32_t rb = 0, gg = 0;
+                const uint32_t *s = strip + (y0 - org) * PW + x0;
+                for (int y = 0; y < GQ; y++, s += PW) {
+                    rb += (s[0] & 0xff00ff) + (s[1] & 0xff00ff) + (s[2] & 0xff00ff) + (s[3] & 0xff00ff);
+                    gg += (s[0] >> 8 & 255) + (s[1] >> 8 & 255) + (s[2] >> 8 & 255) + (s[3] >> 8 & 255);
+                }
+                q[i] = (rb >> 4 & 0xff00ff) | (gg >> 4 & 255) << 8;
+                continue;
+            }
             for (int y = y0; y < y1; y++) {
                 const uint32_t *s = strip + (y - org) * PW;
                 for (int x = x0; x < x1; x++) { r += s[x] >> 16 & 255; g += s[x] >> 8 & 255; b += s[x] & 255; }
@@ -466,27 +476,39 @@ static void glass(const prim_t *p, int sy, int n, int lo, int hi, int ya, int yb
     uint32_t c = p->c & 0xffffff;
     int al = ALPHA_OF(p->c), tr = (int)(c >> 16 & 255) * al, tg = (int)(c >> 8 & 255) * al, tb = (int)(c & 255) * al;
     int ba = lo / GQ, bb = (hi - 1) / GQ, ra = sy / GQ, rb = (sy + n - 1) / GQ;   /* (the blocks there are) */
+    uint64_t *row = gacc;                            /* (blur's sums: done with) */
     for (int y = ya; y < yb; y++) {
         int i = inset(y, p->y0, p->y1, p->r), xl = p->x0 + i, xr = p->x1 - i - 1;
         int a = xl > ca ? xl : ca, b = xr + 1 < cb ? xr + 1 : cb, ha = b, hb = b;
+        if (a >= b) continue;
         if (hole && y >= p->cy0 && y < p->cy1) { ha = p->cx0 > a ? p->cx0 < b ? p->cx0 : b : a; hb = p->cx1 > ha ? p->cx1 < b ? p->cx1 : b : ha; }
         int v8 = 2 * y - GQ + 1, j = v8 >> 3, fy = v8 & 7, j2 = j + 1;   /* (between block rows j and j + 1: the centres GQ / 2 - 1/2 in) */
         j = j < ra ? ra : j > rb ? rb : j; j2 = j2 < ra ? ra : j2 > rb ? rb : j2;
-        const uint32_t *r0 = gv + (j - qo) * qw, *r1 = gv + (j2 - qo) * qw;
         uint32_t *d = strip + (y - org) * PW;
-        for (int x = a; x < b; x++) {
-            if (x >= ha && x < hb) { x = hb - 1; continue; }
-            int u8 = 2 * x - GQ + 1, k = u8 >> 3, fx = u8 & 7, k2 = k + 1;
-            k = k < ba ? ba : k > bb ? bb : k; k2 = k2 < ba ? ba : k2 > bb ? bb : k2;
-            uint32_t p00 = r0[k], p01 = r0[k2], p10 = r1[k], p11 = r1[k2];
-            int w00 = (8 - fx) * (8 - fy), w01 = fx * (8 - fy), w10 = (8 - fx) * fy, w11 = fx * fy;
-            int rr = (int)((p00 >> 16 & 255) * w00 + (p01 >> 16 & 255) * w01 + (p10 >> 16 & 255) * w10 + (p11 >> 16 & 255) * w11) >> 6;
-            int gg = (int)((p00 >> 8 & 255) * w00 + (p01 >> 8 & 255) * w01 + (p10 >> 8 & 255) * w10 + (p11 >> 8 & 255) * w11) >> 6;
-            int bl = (int)((p00 & 255) * w00 + (p01 & 255) * w01 + (p10 & 255) * w10 + (p11 & 255) * w11) >> 6;
-            int m = (rr + gg + bl) / 3;
-            rr += (rr - m) * 7 / 10; gg += (gg - m) * 7 / 10; bl += (bl - m) * 7 / 10;   /* (vibrancy: 1.7 times as saturated) */
-            rr = rr < 0 ? 0 : rr > 255 ? 255 : rr; gg = gg < 0 ? 0 : gg > 255 ? 255 : gg; bl = bl < 0 ? 0 : bl > 255 ? 255 : bl;
-            d[x] = (uint32_t)((rr * (32 - al) + tr) >> 5) << 16 | (uint32_t)((gg * (32 - al) + tg) >> 5) << 8 | (uint32_t)((bl * (32 - al) + tb) >> 5);
+        for (int part = 0; part < 2; part++) {       /* left of the hole, right of it */
+            int x = part ? hb : a, e = part ? b : ha;
+            if (x >= e) continue;
+            int k0 = (2 * x - GQ + 1) >> 3, k1 = ((2 * (e - 1) - GQ + 1) >> 3) + 1;
+            for (int k = k0; k <= k1; k++) {         /* the blocks' own colours between the two rows: more vivid, tinted; the
+                                                        three side by side (21 bits each), x 8 (fy's) x 32 (the tint's) */
+                int q = k < ba ? ba : k > bb ? bb : k;
+                uint32_t u = gv[(j - qo) * qw + q], w = gv[(j2 - qo) * qw + q];
+                int rr = (int)(u >> 16 & 255) * (8 - fy) + (int)(w >> 16 & 255) * fy, gg = (int)(u >> 8 & 255) * (8 - fy) + (int)(w >> 8 & 255) * fy;
+                int bl = (int)(u & 255) * (8 - fy) + (int)(w & 255) * fy, m = (rr + gg + bl) * 85 >> 8;
+                rr += (rr - m) * 179 >> 8; gg += (gg - m) * 179 >> 8; bl += (bl - m) * 179 >> 8;   /* (vibrancy: 1.7 times as saturated) */
+                rr = rr < 0 ? 0 : rr > 2040 ? 2040 : rr; gg = gg < 0 ? 0 : gg > 2040 ? 2040 : gg; bl = bl < 0 ? 0 : bl > 2040 ? 2040 : bl;
+                row[k - k0] = (uint64_t)(rr * (32 - al) + tr * 8) << 42 | (uint64_t)(gg * (32 - al) + tg * 8) << 21 | (uint64_t)(bl * (32 - al) + tb * 8);
+            }
+            /* and between the blocks across: a step of an eighth of their difference each half pixel */
+            for (int k = k0, u8 = 2 * x - GQ + 1; x < e; k++) {
+                uint64_t l = row[k - k0], h = row[k - k0 + 1];
+                int fx = u8 - 8 * k, stop = x + (9 - fx) / 2;
+                if (stop > e) stop = e;
+                for (; x < stop; x++, u8 += 2, fx += 2) {
+                    uint64_t z = l * (uint64_t)(8 - fx) + h * (uint64_t)fx;
+                    d[x] = (uint32_t)(z >> 53 & 255) << 16 | (uint32_t)(z >> 32 & 255) << 8 | (uint32_t)(z >> 11 & 255);
+                }
+            }
         }
     }
     lit(p, ca, cb, ya, yb);
