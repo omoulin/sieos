@@ -145,17 +145,19 @@ static struct { int t, on; uint64_t al, bl; int ac, bc; } sel = { -1, 0, 0, 0, 0
  * kernel's monotonic time on top of it (no clock driver needed). */
 static long rtc_day, rtc_t0;
 
-/* A line in the kernel log (the tests follow these). */
-static struct { char b[200]; size_t n; } logl;
-static void logput(void *c, char ch) { (void)c; if (logl.n < sizeof logl.b) logl.b[logl.n++] = ch; }
+/* A line in the kernel log (the tests follow these). Any thread's: each
+ * its own line. */
+typedef struct { char b[200]; size_t n; } logl_t;
+static void logput(void *c, char ch) { logl_t *l = c; if (l->n < sizeof l->b) l->b[l->n++] = ch; }
 void say(const char *fmt, ...)
 {
     va_list ap;
+    logl_t l;
+    l.n = 0;
     va_start(ap, fmt);
-    logl.n = 0;
-    vformat(logput, 0, fmt, ap);
+    vformat(logput, &l, fmt, ap);
     va_end(ap);
-    sys_debug(logl.b, logl.n);
+    sys_debug(l.b, l.n);
 }
 
 /* v in decimal at p (no 0 added) -> its length. */
@@ -2080,6 +2082,8 @@ int main(int argc, char **argv)
             }
             for (int i = 0; i < n; i++) {
                 con_event_t *e = &((con_event_t *)buf)[i];
+                if (drag_on && drag == D_WIN && i + 1 < n && e->type == EV_MOUSE && e[1].type == EV_MOUSE &&
+                    e->buttons == e[1].buttons) continue;   /* (a window that moves: only where it is now) */
                 if (e->type == EV_KEY) key(e->code);
                 else if (e->type == EV_RAWKEY) { if (mode == SESSION && !locked && !pr.on && !strip_on && focus >= W_CLIENT0) client_rawkey(focus, e->code); }
                 else mouse(e);

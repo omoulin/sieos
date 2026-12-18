@@ -279,10 +279,17 @@ the screen's size (4 x 4 pixels' mean, a tent 7 wide each way across
 then down with running sums, spread back between the four nearest), so
 its cost does not grow with its width. What will be hidden under
 something opaque drawn later (a window's insides) is not drawn, and a
-window's glass is not worked out under its insides. The strip buffers
-take about 1.9 MiB. The look costs more than the old ones: a full frame
+window's glass is not worked out under its insides. What makes glass
+glass (its vividness, its tint) is worked out once for each block of 4 x
+4 pixels, not for each pixel. The strips of a box are shared out between
+as many threads as there are processors, 4 at most, each with its own
+strip buffers (about 1.9 MiB each); a small box is drawn by one. Of the
+mouse's moves that come together while a window is dragged, only the
+last is drawn. Moving a terminal at 1920 x 1080 under QEMU (x86-64, 4
+processors) takes about 3 ms a picture: it was 11.6 ms, 5.9 ms with
+the blocks alone. Before that, the look cost more than the old ones: a full frame
 at 1920 x 1080 under QEMU on x86-64 (`make ui-test`, a terminal and a
-program's window) takes about 26.7 ms, against 13.0 to 14.7 ms for
+program's window) took about 26.7 ms, against 13.0 to 14.7 ms for
 the four older looks (Phosphor, Amber 1984, Glass, BeOS) on the same
 machine.
 

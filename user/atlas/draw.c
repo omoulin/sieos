@@ -76,15 +76,16 @@ static int pitch, swap;             /* (screen_t) */
 int PW = 1920, PH = 1080;          /* the screen, in pixels */
 int SW = 2560, SH = 1440;           /* the picture atlas lays out: the screen / the zoom */
 static int Z = 49152;               /* the zoom, 16.16: screen pixels per picture pixel (0.75: 100%) */
-static uint32_t *strip;              /* PW x (STRIP + 2 GM) pixels (draw_init): a strip and around it, */
-static int org;                     /* the screen row of its first */
-static uint32_t *gq, *gh, *gv;      /* the same at 1/GQ: what is behind glass (gq), blurred across (gh), then down too (gv) */
+/* Strips are drawn by several threads (present_px), each with its own: */
+static __thread uint32_t *strip;    /* PW x (STRIP + 2 GM) pixels (draw_init): a strip and around it, */
+static __thread int org;            /* the screen row of its first */
+static __thread uint32_t *gq, *gh, *gv;   /* the same at 1/GQ: what is behind glass (gq), blurred across (gh), then down too (gv) */
 static int qw, qh;                  /* (their size) */
-static uint64_t *gacc;              /* qw x 3: the blur's sums down each column */
+static __thread uint64_t *gacc;     /* qw x 3: the blur's sums down each column */
 #define MAXCV 64                    /* (what hides what: covers()) */
-static struct { int i, x0, y0, x1, y1; } cv[MAXCV];
-static int ncv, cur;                /* (cur: the item being drawn) */
-static int ox0, oy0, ox1, oy1;      /* the part of the strip that is shown */
+static __thread struct { int i, x0, y0, x1, y1; } cv[MAXCV];
+static __thread int ncv, cur;       /* (cur: the item being drawn) */
+static __thread int ox0, oy0, ox1, oy1;   /* the part of the strip that is shown */
 static prim_t dl[MAXP];
 static int np, arena_n, ptr_x = -100, ptr_y = -100;
 static char arena[ARENA];
@@ -187,17 +188,31 @@ void draw_zoom(int z)
 }
 int draw_zoom_get(void) { return Z; }
 
+/* The threads that draw: hands[k]'s buffers (its strip; gq, gh and gv; gacc). */
+#define MAXHANDS 4
+typedef struct { uint32_t *strip, *q; uint64_t *acc; } hands_t;
+static hands_t hands[MAXHANDS];
+static int nhands;
+static void hand(void *arg);
+
 void draw_init(const screen_t *s)
 {
     fb = s->fb; pitch = s->pitch; swap = s->swap;
-    free(strip);                    /* (again after a change of size) */
-    free(gq); free(gh); free(gv); free(gacc);
-    strip = malloc((size_t)PW * (STRIP + 2 * GM) * 4);
     qw = PW / GQ + 2; qh = (STRIP + 2 * GM) / GQ + 2;
-    gq = malloc((size_t)qw * qh * 4);
-    gh = malloc((size_t)qw * qh * 4);
-    gv = malloc((size_t)qw * qh * 4);
-    gacc = malloc((size_t)qw * 3 * 8);
+    if (!nhands) {                  /* as many threads as processors, up to MAXHANDS (the first: the caller) */
+        mk_info_t in;
+        sys_info(&in);
+        int want = in.ncpus < 1 ? 1 : in.ncpus > MAXHANDS ? MAXHANDS : in.ncpus;
+        for (nhands = 1; nhands < want && thread_start(hand, (void *)(long)nhands, 16384) > 0; nhands++) ;
+    }
+    for (int k = 0; k < nhands; k++) {   /* (again after a change of size; the threads wait meanwhile) */
+        hands_t *h = &hands[k];
+        free(h->strip); free(h->q); free(h->acc);
+        h->strip = malloc((size_t)PW * (STRIP + 2 * GM) * 4);
+        h->q = malloc((size_t)qw * qh * 3 * 4);
+        h->acc = malloc((size_t)qw * 3 * 8);
+        if (k && (!h->strip || !h->q || !h->acc)) { free(h->strip); free(h->q); free(h->acc); *h = (hands_t){ 0 }; }   /* (no memory: it rests) */
+    }
     memcpy(pal, night ? pal_night : pal_day, sizeof pal);
     wall_init();
     draw_zoom(Z);                   /* (the picture's size, for this screen) */
@@ -369,7 +384,7 @@ static void tent_row(const uint32_t *s, uint32_t *d, int xa, int xb, int lo, int
 /* What is behind the strip's box [xa, xb) x [ya, yb), blurred, into gv
  * (at 1/GQ: gv's (i, j) is the block of screen pixels (GQ i, GQ j) on, its
  * row j - org / GQ). The blocks used: those in the strip (sy, n, lo, hi). */
-static int qo;                      /* (the block row of gq's first row: org / GQ) */
+static __thread int qo;             /* (the block row of gq's first row: org / GQ) */
 static void blur(int xa, int xb, int ya, int yb, int sy, int n, int lo, int hi)
 {
     int ba = lo / GQ, bb = (hi - 1) / GQ + 1, ra = sy / GQ, rb = (sy + n - 1) / GQ + 1;   /* (the blocks there are) */
@@ -746,6 +761,9 @@ static int glass_in(int x0, int y0, int x1, int y1)  /* glass in this box of the
  * near glass, the box grows by that (grow: what changed shows in the glass
  * around it too), and each strip is drawn with that much around it, kept
  * in the strip buffer but not shown. */
+static struct { int x0, y0, x1, y1, n, next, go, busy; } jb;   /* the box being drawn: its strips, the next to take; go: one more
+                                       box; busy: the threads not done with it (so each box waits for them all) */
+static void strips(int k);
 static void present_px(int x0, int y0, int x1, int y1, int grow)
 {
     if (grow && glass_in(x0 - GM, y0 - GM, x1 + GM, y1 + GM)) { x0 -= GM; y0 -= GM; x1 += GM; y1 += GM; }
@@ -754,7 +772,34 @@ static void present_px(int x0, int y0, int x1, int y1, int grow)
     if (x1 > PW) x1 = PW;
     if (y1 > PH) y1 = PH;
     if (x0 >= x1 || y0 >= y1) return;
-    for (int sy = y0; sy < y1; sy += STRIP) {
+    jb.x0 = x0; jb.y0 = y0; jb.x1 = x1; jb.y1 = y1;
+    jb.n = (y1 - y0 + STRIP - 1) / STRIP;
+    __atomic_store_n(&jb.next, 0, __ATOMIC_RELAXED);
+    if (jb.n < 2 || nhands < 2 || (x1 - x0) * (y1 - y0) < 60000) { strips(0); return; }   /* (small: not worth waking them) */
+    __atomic_store_n(&jb.busy, nhands - 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&jb.go, 1, __ATOMIC_RELEASE);
+    sys_futex(FUTEX_WAKE, &jb.go, nhands - 1, 0);
+    strips(0);
+    for (int b; (b = __atomic_load_n(&jb.busy, __ATOMIC_ACQUIRE)) > 0;) sys_futex(FUTEX_WAIT, &jb.busy, b, 1000000000);
+}
+static void hand(void *arg)
+{
+    for (int seen = 0;;) {
+        int g = __atomic_load_n(&jb.go, __ATOMIC_ACQUIRE);
+        if (g == seen) { sys_futex(FUTEX_WAIT, &jb.go, seen, 1000000000); continue; }
+        seen = g;
+        if (hands[(long)arg].strip) strips((int)(long)arg);
+        if (!__atomic_sub_fetch(&jb.busy, 1, __ATOMIC_RELEASE)) sys_futex(FUTEX_WAKE, &jb.busy, 1, 0);
+    }
+}
+/* Thread k draws strips of the box until none is left. */
+static void strips(int k)
+{
+    int x0 = jb.x0, x1 = jb.x1, y1 = jb.y1;
+    strip = hands[k].strip; gacc = hands[k].acc;
+    gq = hands[k].q; gh = gq + (size_t)qw * qh; gv = gh + (size_t)qw * qh;
+    for (int i; (i = __atomic_fetch_add(&jb.next, 1, __ATOMIC_RELAXED)) < jb.n;) {
+        int sy = jb.y0 + i * STRIP;
         int n = y1 - sy < STRIP ? y1 - sy : STRIP, last = glass_in(x0, sy, x1, sy + n), m = last ? GM : 0;
         int top = sy - m > 0 ? sy - m : 0, bot = sy + n + m < PH ? sy + n + m : PH;
         int lo = x0 - m > 0 ? x0 - m : 0, hi = x1 + m < PW ? x1 + m : PW;
