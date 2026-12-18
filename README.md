@@ -223,7 +223,7 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make model` | copy the assistant's model to the disk (`MODEL=` another file of `models/`) |
 | `make newdisk` | a fresh disk (your files on it are lost) |
 | `make repo` | publish the add-on packages in `repo/`, the folder served as https://www.sieos.org/repo ([docs/packages.md](docs/packages.md)) |
-| `make pkg-web` / `pkg-python` / `pkg-scriptures` / `pkg-doom` / `pkg-model` | an add-on package in `build/pkg` ([docs/packages.md](docs/packages.md)); `PKGS="web python"` installs them on `usb`, `sdcard`, `newdisk` |
+| `make pkg-web` / `pkg-python` / `pkg-scriptures` / `pkg-doom` / `pkg-gl` / `pkg-model` | an add-on package in `build/pkg` ([docs/packages.md](docs/packages.md)); `PKGS="web python"` installs them on `usb`, `sdcard`, `newdisk` |
 | `make budget` | the size of each part against its limit ([docs/budgets.md](docs/budgets.md)); every build checks it |
 | `make clean` / `distclean` | remove the build (keeping your disk) / everything |
 | `make test` | first start, logins, permissions, files, disk check, second boot, crash recovery |

@@ -8,7 +8,7 @@ Start with the [README](../README.md) (what SIEOS is, how to run it), then:
 |---|---|
 | [man/](../man) | the manual pages, classic Unix style: sections 1 (commands), 2 (system calls), 4 (servers), 5 (files), 7 (overviews), 8 (administration); `man` on SIEOS, `make man-html` (build/man-html/), `make man-check`; the format: man(7) |
 | [status.md](status.md) | what works on each architecture, what is next, history |
-| [packages.md](packages.md) | add-on packages: the base system and what is not in it (web, python, scriptures, doom, model), `make PKGS=...`, `/bin/pkg`, the repository (`repo/`, `make repo`), the format |
+| [packages.md](packages.md) | add-on packages: the base system and what is not in it (web, python, scriptures, doom, gl, model), `make PKGS=...`, `/bin/pkg`, the repository (`repo/`, `make repo`), the format |
 | [budgets.md](budgets.md) | size budgets: the limits every build checks (kernel, modules, programs, base system, images), `make budget`, raising a limit |
 | [kernel.md](kernel.md) | the guided tour: boot, messages, every server, crashes, on-demand servers, CPUs and time |
 | [arch.md](arch.md) | the portable core and its architectures: the interface, x86-64, AArch64 (QEMU `virt`) |
@@ -23,6 +23,7 @@ Start with the [README](../README.md) (what SIEOS is, how to run it), then:
 | [siefs.md](siefs.md) | SieFS, the file system: disk layout, commits, checksums, attributes, volumes, snapshots, encryption |
 | [accounts.md](accounts.md) | users, logins, the first start, Argon2id, account files |
 | [doom.md](doom.md) | Doom: the game in a window, its keys and game data, how a window gets keys pressed and released, the test |
+| [gl.md](gl.md) | OpenGL: Mesa drawing in a window, a program of one's own, what a graphics card needs |
 | [scriptures.md](scriptures.md) | Scriptures: the scriptures offline (footnotes, search, highlights, notes, Church Account sync), its port to SIEOS: an atlas window, HTTPS, the C library it needs, fonts, the test |
 | [ui.md](ui.md) | the UI toolkit (`sieos/ui.h`): widgets in the desktop's theme for programs' windows, menus, dialogs, a canvas; `uidemo`; the browser's toolbar |
 | [desktop.md](desktop.md) | the desktop: windows with title tabs, the Deskbar, workspaces, the sia strip, Files, Settings, Git, apps, the assistant |

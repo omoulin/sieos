@@ -1,5 +1,6 @@
 SIEOS-REPO 1
 pkg doom 20261218 29369210 10514457 6a6b2cbfa76f66b99a2a4ef9805ca30b6b73ca4849e6d84d01fcf1a356f41928 doom-20261218.pkg Doom, with Freedoom's levels
+pkg gl 20261218 17505967 3855840 eb48bdabce03f857122d5f756edc7ca2309ffb91fec330493664f80c99011d8d gl-20261218.pkg OpenGL (Mesa): a 3D demo in a window
 pkg python 20261218 481890 188578 d365784e8817e81dfeeb5be1162e514ddb94bef0da392f7db525466e1b0be855 python-20261218.pkg Python (MicroPython), with examples
 pkg scriptures 20261218 1005540 534978 7814450d0b2babaaa00d643776daa0ef3c372c1604df447462c096efc5b3c6eb scriptures-20261218.pkg The scriptures reader (Gospel Library), with its fonts
 end

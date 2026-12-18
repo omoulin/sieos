@@ -1,0 +1,24 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/gl/gldemo.c
+.TH GLDEMO 1
+.SH NAME
+gldemo \- OpenGL in a window
+.SH SYNOPSIS
+.B gldemo
+.SH DESCRIPTION
+.B gldemo
+is the
+.B OpenGL demo
+app of the desktop, from the add-on package
+.BR gl :
+a lit, chequered cube drawn by shaders with Mesa (OpenGL ES; the processor
+draws). Drag it to turn it; the wheel brings it nearer;
+.B Esc
+ends it.
+.PP
+It prints the renderer's name and OpenGL's version, and at the end how many
+pictures it drew, their size, how many a second, and OpenGL's last error
+(0: none).
+.SH SEE ALSO
+.BR pkg (1),
+.BR atlas (4)
