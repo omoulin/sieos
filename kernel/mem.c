@@ -295,14 +295,18 @@ static int copy(uint64_t das, void *dst, uint64_t sas, const void *src, uint64_t
     while (n) {
         uint64_t c = n;
         char *dp = (char *)d, *sp = (char *)s;
-        if (das) {
-            if (c > PAGE - d % PAGE) c = PAGE - d % PAGE;
-            if (!(dp = arch_uaddr(das, d, dmode)) && (dmode != 1 || !vm_fault_as(das, d, 1) || !(dp = arch_uaddr(das, d, 1))))
-                return -EFAULT;          /* (memory given on first touch: vm.c) */
-        }
-        if (sas) {
-            if (c > PAGE - s % PAGE) c = PAGE - s % PAGE;
-            if (!(sp = arch_uaddr(sas, s, 0)) && (!vm_fault_as(sas, s, 0) || !(sp = arch_uaddr(sas, s, 0)))) return -EFAULT;
+        if (das && c > PAGE - d % PAGE) c = PAGE - d % PAGE;
+        if (sas && c > PAGE - s % PAGE) c = PAGE - s % PAGE;
+        /* Both pages, found with no lock waited for between the two and the
+         * copy: giving a page on first touch (vm.c) may wait, and answer a
+         * shootdown meanwhile, after which a page found before may be freed
+         * and another's. So after each one, look for both again (not for
+         * ever: with no memory left for a page table, it never comes). */
+        for (int tries = 0; ; tries++) {
+            if (tries == 100) return -EFAULT;
+            if (das && !(dp = arch_uaddr(das, d, dmode))) { if (dmode != 1 || !vm_fault_as(das, d, 1)) return -EFAULT; }
+            else if (sas && !(sp = arch_uaddr(sas, s, 0))) { if (!vm_fault_as(sas, s, 0)) return -EFAULT; }
+            else break;
         }
         memcpy(dp, sp, c);
         if (dmode == 2) arch_sync_code(dp, c);   /* loading a program: its code must be runnable */

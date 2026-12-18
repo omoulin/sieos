@@ -689,8 +689,6 @@ static void proc_end(proc_t *p)
 {
     p->exiting = 1;
     ipc_exit(p);                         /* its ports, and whoever waits on it */
-    cpu_t *c = this_cpu();
-    arch_as_load(c->cur_as = kernel_as); /* leave its address space before freeing it */
     vm_as_del(p);
     vm_free(p->as);
     vm_regions_free(p);
@@ -734,6 +732,7 @@ void thread_exit(void)
     spin_lock(&p->lock);
     for (task_t **q = &p->threads; *q; q = &(*q)->tnext)
         if (*q == t) { *q = t->tnext; break; }
+    arch_as_load(this_cpu()->cur_as = kernel_as);   /* leave its address space: the last thread, maybe on another CPU, frees it */
     int last = !--p->nthreads;
     spin_unlock(&p->lock);
     __atomic_fetch_sub(&nthreads, 1, __ATOMIC_RELAXED);
@@ -810,6 +809,7 @@ __attribute__((cold)) static int unblocked(task_t *t)   /* (blocked: it must not
 __attribute__((cold)) static void leaving(cpu_t *c, task_t *t)   /* (kernel_exit: its process ends, or a signal) */
 {
     if (t->proc->exiting) thread_exit();
+    if (c->handoff) { schedule(); c = this_cpu(); }   /* (a call given up just after ready_first: that thread runs first) */
     while (sig_due(t)) sig_deliver(t);
     timer_update(c);
 }

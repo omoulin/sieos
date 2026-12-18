@@ -135,6 +135,14 @@ void cpu_setup(cpu_t *c)
     wrmsr(0xC0000082, (uint64_t)syscall_entry);
     wrmsr(0xC0000084, 0x40700);
     fpu_cpu_init(c);                         /* floating point and vectors for user mode */
+    /* The kernel never runs a program's pages (CR4.SMEP) nor reads or writes
+     * them at their own addresses (SMAP: it copies through the direct map):
+     * a bug that would do so stops there, with a fault that says where. */
+    uint32_t f[4], on = 0;
+    cpuid(0, f);
+    if (f[0] >= 7) { cpuid(7, f); on = (f[1] >> 7 & 1) << 20 | (f[1] >> 20 & 1) << 21; }
+    uint64_t cr4;
+    asm volatile("mov %%cr4, %0; or %1, %0; mov %0, %%cr4" : "=&r"(cr4) : "r"((uint64_t)on));
 }
 
 /* Called when switching to a thread: its kernel stack, and its I/O rights
@@ -176,6 +184,22 @@ void arch_sig_return(regs_t *r) { r->vec = 1; }   /* (syscall_entry: leave by ir
 /* The running thread's TLS pointer: the FS base (an MSR). */
 void arch_set_tls(cpu_t *c, uint64_t base) { wrmsr(0xC0000100, c->a.fs_loaded = base); }
 
+/* An exception in the kernel itself: a bug. Where, on which CPU, in which
+ * thread, and the stack around its pointer (what was just popped, then what
+ * comes next): how it got there. */
+__attribute__((cold, noreturn)) static void kernel_fault(cpu_t *c, regs_t *r, uint64_t cr2)
+{
+    static const uint64_t none[12];
+    task_t *t = c->running;
+    const uint64_t *s = (uint64_t *)(r->rsp & ~7UL) - 4;
+    if ((uint64_t)s < (t ? t->kstack : ~0UL) || (uint64_t)(s + 12) > t->kstack + KSTACK) s = none;   /* (not its stack) */
+    panic("exception %lu in the kernel at %lx (error %lx, address %lx)\n"
+          "mk: CPU %d, thread %d (%s), cs %lx, rsp %lx, stack %lx\n"
+          "mk: %lx %lx %lx %lx | %lx %lx %lx %lx %lx %lx %lx %lx\n", r->vec, r->rip, r->err, cr2,
+          c->id, t ? t->tid : 0, t ? t->proc->name : "idle", r->cs, r->rsp, t ? t->kstack : 0,
+          s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9], s[10], s[11]);
+}
+
 /* Every interrupt and exception arrives here (from entry.S). The kernel
  * runs with interrupts off, so this only interrupts user mode or idle()
  * (except NMIs, which arrive anywhere). Returns 1: entry.S then leaves
@@ -192,7 +216,7 @@ int trap(regs_t *r)
     uint64_t cr2 = 0;                       /* for a page fault: the faulting address */
     if (r->vec < 32) asm volatile("mov %%cr2, %0" : "=r"(cr2));
     if (r->vec < 32 && !(r->cs & 3))        /* a bug in the kernel */
-        panic("exception %lu in the kernel at %lx (error %lx, address %lx)\n", r->vec, r->rip, r->err, cr2);
+        kernel_fault(c, r, cr2);
     rand_event(r->vec);                  /* the time of every interrupt feeds the random pool */
     if (r->vec == 7 && fpu_first_use(cur)) return 1;   /* #NM: its first floating-point instruction */
     if (r->vec == 14 && vm_fault(cr2, r->err & 16 ? PROT_EXEC : r->err & 2 ? PROT_WRITE : PROT_READ))

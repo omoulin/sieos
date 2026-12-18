@@ -379,7 +379,16 @@ For big ported programs (the browser: [webkit-plan.md](webkit-plan.md)),
     not on each message.
   - Freed memory: user pages only after a shootdown that every CPU
     answers (none can still be copying a message to or from them); a
-    thread's stack once its CPU has switched away from it.
+    thread's stack once its CPU has switched away from it; an address
+    space once every thread that ended has left it. A copy that had to
+    wait (a page given on first touch) looks both its pages up again: it
+    may have answered a shootdown meanwhile.
+- **Programs' memory is out of the kernel's reach** except through the
+  direct map: the processor refuses to let the kernel run a program's
+  pages (x86-64: SMEP; AArch64: PXN) or, on x86-64, touch them at their
+  own addresses (SMAP). A kernel bug that would do so stops there; the
+  panic says where, on which CPU, in which thread, and (x86-64) shows the
+  kernel stack: four words just popped, `|`, the next eight.
 - **AArch64 ordering:** locks are acquire/release (`ldaxr`/`stlxr`,
   `ldar`, `stlr`); a value another CPU acts on is published with a
   release store and read with an acquire load; full barriers (`dmb ish`)
