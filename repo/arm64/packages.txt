@@ -3,4 +3,5 @@ pkg doom 20261218 29369210 10514457 6a6b2cbfa76f66b99a2a4ef9805ca30b6b73ca4849e6
 pkg gl 20261218 17505967 3855840 eb48bdabce03f857122d5f756edc7ca2309ffb91fec330493664f80c99011d8d gl-20261218.pkg OpenGL (Mesa): a 3D demo in a window
 pkg python 20261218 481890 188578 d365784e8817e81dfeeb5be1162e514ddb94bef0da392f7db525466e1b0be855 python-20261218.pkg Python (MicroPython), with examples
 pkg scriptures 20261218 1005540 534978 7814450d0b2babaaa00d643776daa0ef3c372c1604df447462c096efc5b3c6eb scriptures-20261218.pkg The scriptures reader (Gospel Library), with its fonts
+pkg web 20261218 97001910 35438581 38da02bc8c65114b7fb28ba65a46ec8a469e1a3b270ed84c7d84fc492e68e9f1 web-20261218.pkg The web browser (WPE WebKit)
 end
