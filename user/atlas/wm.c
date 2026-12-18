@@ -117,7 +117,7 @@ static int tab_w(int w)                  /* the tab: its icon, its title, the tw
     int n = TAB_L + tws(t, 2) + TAB_R, room = ww[w].x1 - ww[w].x0;
     return n < room ? n : room;
 }
-static int tab_x(int w) { return ww[w].x0 < 0 ? 0 : ww[w].x0; }   /* (past the left side: it slides) */
+static int tab_x(int w) { return ww[w].x0 < RIM ? 0 : ww[w].x0 - RIM; }   /* (at the glass's left edge; past the screen's left side: it slides) */
 
 /* Sizes within limits; the tab wholly on the screen: no further left than
  * the window can still hold it, no further right or down than it fits. */
@@ -338,6 +338,7 @@ static void draw_one(int w, int f, int keys)
     /* the tab, before the glass: only what rose above the frame shows */
     if (r > 0) {
         int ty = y0 - r;
+        if (tx == x0 - RIM) dl_rect(tx, y0, tx + RIM, y0 + 18, 0, C_ACC);   /* (one straight edge, down behind the glass's round corner) */
         dl_rect(tx, ty, tx + t, y0 + 12, 10, C_ACC);
         if (up) hitbox(tx, ty, tx + t, y0, H_WTAB, w);    /* (before its boxes: they win) */
         int cx = tx + t - 12 - BOX, zx = cx - 8 - BOX;   /* (close at the end, zoom before it) */
@@ -369,7 +370,7 @@ static void draw_one(int w, int f, int keys)
     if (r > 0) dl_rect(tx + 2, y0, tx + t - 2, y0 + 2, 0, C_ACC);   /* (the tab joins it) */
     hitbox(x0, y0, x1, y1, H_WIN, w);
     if (!up) {                                           /* sunk: the title in the strip, a handle to move it */
-        dl_text(tx + 22, y0 + 6, title, n, SF(2), C_GTXT, x0 + 2, y0, x1 - 20, y0 + WM_STRIP);
+        dl_text((x0 < 0 ? 0 : x0) + 22, y0 + 6, title, n, SF(2), C_GTXT, x0 + 2, y0, x1 - 20, y0 + WM_STRIP);
         hitbox(x0 + 8, y0 + 3, x1 - 8, y0 + WM_STRIP, H_WTAB, w);
     } else {                                             /* up: the strip says more */
         char info[64];

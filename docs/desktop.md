@@ -25,7 +25,8 @@ a shelf.)
 
 ## Windows
 
-- **The tab** sits on the window's top left, as wide as its title: the
+- **The tab** sits on the window's top left, its left edge in line with the
+  glass frame's, as wide as its title: the
   app's icon (its outline), the title in bold, then zoom (a square) and
   close (a plain x) together at the right end. The
   focused window's tab **rises** out of its frame in the accent colour
