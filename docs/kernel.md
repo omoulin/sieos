@@ -287,7 +287,10 @@ For big ported programs (the browser: [webkit-plan.md](webkit-plan.md)),
 `kernel/vm.c` adds what Linux programs expect from `mmap`:
 
 - **Regions:** `SYS_MMAP(addr, size, PROT_* | MAP_FIXED)` reserves address
-  space from 16 TiB up (a sorted list per process, 32 bytes a region);
+  space from 16 TiB up (a sorted list per process, 32 bytes a region;
+  neighbours with the same rights are joined, and a shared program's
+  pages are a few regions, not one each: every page fault looks through
+  the list);
   nothing is allocated. The first touch of a page, by the program (a page
   fault) or by the kernel copying a message into it, maps a zeroed page
   with the region's rights, and the access runs again. Any other fault

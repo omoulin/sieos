@@ -11,7 +11,8 @@
  * expect (WebKit, JavaScriptCore's JIT, musl's threads and their stacks:
  * docs/webkit-plan.md).
  *
- * Regions are a sorted list per process (under its lock), between
+ * Regions are a sorted list per process (under its lock), neighbours with
+ * the same rights joined (a page fault looks through it), between
  * MAP_BASE and the drivers' device area (MMIO_BASE). The kernel only ever
  * finds a process from an address space here (vm_as_*), for its copies.
  *
@@ -149,6 +150,22 @@ static int split(proc_t *p, uint64_t at)
     return 0;
 }
 
+/* Join the regions in and around [a, b) that touch, with the same rights
+ * (and, on shared memory, where one goes on from the other): a program that
+ * gives pages back or changes rights, piece by piece, would otherwise be
+ * left with thousands, and each page fault looks through them. */
+static void join(proc_t *p, uint64_t a, uint64_t b)
+{
+    for (region_t *r = p->regions, *n; r && (n = r->next) && r->start <= b; ) {
+        if (r->end < a || r->end != n->start || r->prot != n->prot || r->shm != n->shm ||
+            (r->shm && r->off + (r->end - r->start) / PAGE != n->off)) { r = n; continue; }
+        if (n->shm) shm_put(n->shm);       /* (r holds the object) */
+        r->end = n->end;
+        r->next = n->next;
+        kfree(n);
+    }
+}
+
 /* Give back r's pages (p's own; a shared object's are only unmapped). */
 static void drop_pages(proc_t *p, region_t *r)
 {
@@ -197,7 +214,7 @@ static long map_at(uint64_t addr, uint64_t size, uint64_t flags, shm_t *shm)
         for (; *q && (*q)->start - addr < size; q = &(*q)->next) addr = (*q)->end;
         if (MMIO_BASE - addr < size) e = -ENOMEM;
     }
-    if (!e) { *n = (region_t){ addr, addr + size, prot, *q, shm, 0 }; *q = n; }
+    if (!e) { *n = (region_t){ addr, addr + size, prot, *q, shm, 0 }; *q = n; join(p, addr, addr + size); }
     spin_unlock(&p->lock);
     if (e) kfree(n);
     return e ? e : (long)addr;
@@ -217,6 +234,7 @@ long vm_munmap(uint64_t addr, uint64_t size, uint64_t flags)
     if (!range_ok(addr, size) || (flags & ~UNMAP_KEEP)) return -EINVAL;
     spin_lock(&p->lock);
     long e = unmap_locked(p, addr, addr + size, flags & UNMAP_KEEP);
+    if (flags & UNMAP_KEEP) join(p, addr, addr + size);
     spin_unlock(&p->lock);
     return e;
 }
@@ -246,6 +264,7 @@ long vm_mprotect(uint64_t addr, uint64_t size, uint64_t prot)
         }
     }
     if (!e) tlb_shootdown(p);
+    join(p, addr, b);
     spin_unlock(&p->lock);
     return e;
 }
@@ -350,7 +369,9 @@ uint64_t vm_shm_page(uint64_t va, void **o, uint64_t *off)
     return pa;
 }
 /* ... that page given to new process c at va (read-only, maybe executable),
- * as a region of its own: the object lives while c does. */
+ * as a region, or as one page more of the region before it (a program's
+ * pages come in order: a region for each would be 25,000 for the web
+ * browser): the object lives while c does. */
 int vm_shm_share(proc_t *c, uint64_t va, void *o, uint64_t off, uint64_t flags)
 {
     shm_t *s = o;
@@ -359,6 +380,7 @@ int vm_shm_share(proc_t *c, uint64_t va, void *o, uint64_t off, uint64_t flags)
     while (*q && (*q)->start < va) q = &(*q)->next;
     *n = (region_t){ va, va + PAGE, PROT_READ | (flags & VM_NX ? 0 : PROT_EXEC), *q, s, off };
     *q = n;
+    join(c, va, va + PAGE);
     return 0;
 }
 
