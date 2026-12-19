@@ -16,7 +16,7 @@ only the essentials on it: the card found, DHCP, ping, DNS, HTTP, HTTPS
 
 Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 """
-import hashlib, http.server, os, re, select, shutil, socket, subprocess, sys, tempfile, threading, time
+import atexit, hashlib, http.server, os, re, select, shutil, socket, subprocess, sys, tempfile, threading, time
 import qserial                                      # (tools/qserial.py: typing on the console)
 SLOW = float(__import__("os").environ.get("SIEOS_SLOW", "1"))   # emulated processors (arm64 on a PC): everything takes longer
 
@@ -31,6 +31,7 @@ if os.environ.get("NET_MACHINE"): cmdline[1:1] = ["-M", os.environ["NET_MACHINE"
 # A web server on the host (QEMU's user network shows the host as 10.0.2.2),
 # and a forwarded port to reach a listening socket inside SIEOS.
 www = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, www, True)
 open(os.path.join(www, "small.txt"), "w").write("hello from the host\n")
 big = os.urandom(24 << 20)
 open(os.path.join(www, "big.bin"), "wb").write(big)
@@ -75,6 +76,7 @@ threading.Thread(target=udp_upper, args=(us_,), daemon=True).start()
 # that must be refused (expired, another name, unknown issuer); and TLS 1.2
 # only servers (RSA; ECDSA P-384 with AES-256-GCM).
 tdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tdir, True)
 def ossl(*a): subprocess.run(["openssl", *a], cwd=tdir, check=True, capture_output=True)
 ossl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "30",
      "-subj", "/CN=SIEOS Test CA", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign")

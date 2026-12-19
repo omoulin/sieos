@@ -40,6 +40,15 @@ typedef struct {
 
 extern const nic_t nic_virtio, nic_e1000, nic_rtl8168, nic_genet, nic_gem;
 
+/* A PCI card's interrupt line may be shared (in QEMU, with the disk): every
+ * interrupt on it must be answered at once, whatever the receiving thread
+ * does, or the line stays masked for all. nic_irq (from setup) starts a
+ * thread for that: ours() lowers the card's line and says whether it was that
+ * card's; then the receiving thread is woken. rx_wait: nic_sleep if nothing
+ * has come (a wake just before it ends it at once). -> 0 */
+int nic_irq(int irq, int (*ours)(void));
+void nic_sleep(void);
+
 /* printf into a buffer (vnet.c). */
 void nic_fmt(char *out, size_t cap, const char *fmt, ...);
 

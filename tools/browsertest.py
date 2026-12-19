@@ -129,9 +129,11 @@ def count(img, rgb, box):
 def window(w):
     """The last place logged for window w (picture) -> its box in screen pixels."""
     pump(0.3)
-    k = full.rfind(f"atlas: dbg window {w} at ".encode())
-    if k < 0:
-        fail(f"no place logged for window {w}")
+    end = time.time() + 15                          # (an emulated machine logs it late)
+    while (k := full.rfind(f"atlas: dbg window {w} at ".encode())) < 0:
+        if time.time() > end:
+            fail(f"no place logged for window {w}")
+        pump(0.2)
     return tuple(int(v) * ZOOM for v in full[k:].split(b" at ", 1)[1].split()[:4])
 
 def until(what, check, timeout=90):
@@ -162,8 +164,12 @@ for _ in range(20):
     pump(0.2)
     if b"Password:" in full[-200:]:
         break
+k = len(full)
 qserial.type_line(qemu, "rootpass1")
-time.sleep(0.5)
+for _ in range(150):                                # (its check takes seconds on an emulated machine)
+    pump(0.2)
+    if b"root@" in full[k:]:
+        break
 qserial.type_line(qemu, "echo 1 > /tmp/atlas.debug")
 time.sleep(1)
 print(f"ok: alice logged in on the desktop ({time.time() - start:.1f} s)")

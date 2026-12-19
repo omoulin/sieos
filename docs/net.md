@@ -555,9 +555,11 @@ takes `NET_NIC=CARD` (QEMU's `-device`), `NET_MACHINE=q35` and
   20 MHz, no power save and no aggregation, and it polls its queues (no PCI
   interrupt routed yet), so throughput is modest. A scan blocks the caller
   (and the desktop) for a few seconds.
-- The card sits in PCI slot 5 in QEMU (line 10, apart from the disk's); the
-  kernel now lets up to 4 drivers share a line, so this is no longer needed,
-  only kept.
+- In QEMU the card often shares its interrupt line with the disk (up to 4
+  drivers may). A shared line is masked until each driver has answered, so
+  `vnet` answers in a thread that does nothing else (`nic_irq`): while its
+  receiving thread did it, the disk could stop for good when the network
+  server was slow to take frames.
 - Cards: e1000 and the RTL8168h (untested on hardware) only on x86-64 (arm64 has virtio, the Pis their own); the
   e1000e is slower in QEMU (33 MB/s). On arm64's `virt`, virtio on PCI is
   virtio 1.0 only (a legacy-only card, `disable-modern=on`, is not found:

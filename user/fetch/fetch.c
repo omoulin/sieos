@@ -135,8 +135,9 @@ static void nc_shown(void *arg)
     for (;;) {
         long n = udp ? net_recvfrom(sk, b, sizeof b, &peer, &pport, 0) : net_recv(sk, b, sizeof b, 0);
         if (n <= 0) {
-            if (!closed) printf("%s: %s (Enter: end)\n", me, n ? net_strerror(n) : "the other side closed");
-            closed = 1;
+            int ended = closed;
+            closed = 1;                          /* (first: an Enter may come right after the line) */
+            if (!ended) printf("%s: %s (Enter: end)\n", me, n ? net_strerror(n) : "the other side closed");
             return;
         }
         con_write(b, (size_t)n);

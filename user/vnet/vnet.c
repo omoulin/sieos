@@ -59,9 +59,32 @@ static uint8_t *rxbuf;                           /* NRX buffers of BUFSZ (DMA) *
 static uint64_t rxbuf_pa;
 static uint8_t *txmem;                           /* where NIC_SEND's frames land (DMA) */
 static uint64_t txmem_pa, zero_pa;               /* zero_pa: a zeroed header for every frame */
-static long irq_port;
-static int acked;                                /* this interrupt already acknowledged */
 static uint32_t hdr;                             /* the virtio-net header's size */
+
+/* ---- The interrupt thread (nic.h). */
+static long irq_port;
+static int irq_line, rx_tid;
+static int (*irq_ours)(void);
+static void irq_thread(void *a)
+{
+    (void)a;
+    for (;;) {
+        msg_t m = { 0 };
+        ipc_recv(irq_port, &m);
+        int ours = irq_ours();
+        irq_ack(irq_line);
+        if (ours && rx_tid) sys_wake(rx_tid);    /* (before its sleep: that ends at once) */
+    }
+}
+int nic_irq(int irq, int (*ours)(void))
+{
+    irq_ours = ours;
+    irq_line = irq & ~IRQ_LEVEL;
+    irq_port = port_create(0);
+    if (irq < 0 || irq_bind(irq, irq_port)) return -1;
+    return thread_start(irq_thread, 0, 8192) > 0 ? 0 : -1;
+}
+void nic_sleep(void) { sys_sleep(3600000000000UL); }
 
 /* printf into a buffer (always 0-terminated). */
 struct sbuf { char *p; size_t n, cap; };
@@ -100,6 +123,13 @@ static void vq_publish(vq_t *q, uint16_t head)   /* offer the chain at descripto
 
 static uint16_t vq_used_idx(vq_t *q) { return __atomic_load_n(&q->used[1], __ATOMIC_ACQUIRE); }
 
+static int v_ours(void)                          /* (reading the ISR lowers our device's line) */
+{
+    if (!(vdev_isr(&dev) & 1)) return 0;
+    rxq.avail[0] = 1;                            /* no more until rx_wait */
+    return 1;
+}
+
 static int v_setup(nic_info_t *info, char *what, size_t cap)
 {
     if (vdev_find(&dev, VIRTIO_NET)) return -1;
@@ -122,8 +152,7 @@ static int v_setup(nic_info_t *info, char *what, size_t cap)
         vq_publish(&rxq, (uint16_t)(2 * i));
     }
     txq.avail[0] = 1;                            /* no interrupt when a frame is sent */
-    irq_port = port_create(0);
-    if (irq_bind(dev.irq, irq_port)) return -1;
+    if (nic_irq(dev.irq, v_ours)) return -1;
     vdev_status(&dev, VS_ACK | VS_DRIVER | VS_OK);
     dma_wmb();
     vdev_notify(&dev, 0);
@@ -135,10 +164,10 @@ static uint8_t *v_txbuf(void) { return txmem; }
 
 static void v_rx_wait(void)
 {
-    msg_t m = { 0 };
-    ipc_recv(irq_port, &m);
-    vdev_isr(&dev);                              /* lowers the interrupt line */
-    acked = 0;
+    rxq.avail[0] = 0;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);     /* (said before we look) */
+    if (rxq.last == vq_used_idx(&rxq)) nic_sleep();
+    rxq.avail[0] = 1;
 }
 
 static size_t v_rx_take(uint8_t *batch, size_t cap)
@@ -160,10 +189,6 @@ static size_t v_rx_take(uint8_t *batch, size_t cap)
         given = 1;
     }
     if (given) { dma_wmb(); vdev_notify(&dev, 0); }
-    if (!acked && rxq.last == vq_used_idx(&rxq)) {   /* all taken: the line may fire again */
-        irq_ack(dev.irq & ~IRQ_LEVEL);
-        acked = 1;
-    }
     return n;
 }
 
@@ -359,6 +384,7 @@ static void to_net(long *net, msg_t *f)
 static void receiver(void *arg)
 {
     (void)arg;
+    rx_tid = (int)sys_thread_self(0);            /* (before it looks at the card: no wake lost) */
     static uint8_t batch[NET_MAX];
     long net = 0;
     unsigned idle = 0;                           /* polled cards: looks without frames, up to 10 */

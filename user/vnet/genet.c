@@ -237,7 +237,9 @@ static void rx_wait(void)
 static size_t rx_take(uint8_t *batch, size_t cap)
 {
     size_t n = 0;
-    uint16_t prod = (uint16_t)rd(RDMA + RING + R_PROD);
+    uint16_t prod;
+again:
+    prod = (uint16_t)rd(RDMA + RING + R_PROD);
     while (rx_cons != prod) {
         int i = rx_cons % NRX;
         uint32_t ls = rd(RDMA + i * 12), fl = ls >> 16 & 0xFFF;
@@ -253,6 +255,7 @@ static size_t rx_take(uint8_t *batch, size_t cap)
         wr(RDMA + RING + R_CONS, rx_cons);       /* the buffer goes back to the controller */
     }
     if (!acked && rx_cons == (uint16_t)rd(RDMA + RING + R_PROD)) { irq_ack(irq & ~IRQ_LEVEL); acked = 1; }
+    if (!n && !acked) goto again;                /* (one came just now: never back to rx_wait without the irq_ack) */
     return n;
 }
 

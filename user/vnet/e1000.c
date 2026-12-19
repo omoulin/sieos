@@ -33,8 +33,6 @@ static volatile txd_t *tx;
 static uint8_t *rxbuf, *txmem;
 static uint64_t txmem_pa;
 static unsigned rx_next, tx_tail;
-static int irq, acked;
-static long irq_port;
 
 static uint32_t rd(int r)              { return mmio_r32(regs + r); }
 static void     wr(int r, uint32_t v)  { mmio_w32(regs + r, v); }
@@ -42,6 +40,8 @@ static void     wr(int r, uint32_t v)  { mmio_w32(regs + r, v); }
 static const struct { uint16_t id; const char *name; } models[] = {
     { 0x100E, "82540EM" }, { 0x100F, "82545EM" }, { 0x10D3, "82574L" },
 };
+
+static int e_ours(void) { return rd(ICR) != 0; }   /* (reading clears it and lowers the line) */
 
 static int e_setup(nic_info_t *info, char *what, size_t cap)
 {
@@ -79,11 +79,9 @@ static int e_setup(nic_info_t *info, char *what, size_t cap)
     wr(TIPG, 10 | 8 << 10 | 6 << 20);            /* the inter-packet gaps (IEEE 802.3) */
     wr(TCTL, 1u << 1 | 1u << 3 | 0x10 << 4 | 0x40 << 12);   /* on, pad short frames, collisions */
     wr(RCTL, 1u << 1 | 1u << 15 | 1u << 26);     /* on, broadcasts, strip the CRC; 2 KiB buffers */
-    irq = p.irq;
-    irq_port = port_create(0);
-    if (irq < 0 || irq_bind(irq, irq_port)) return -1;
+    if (nic_irq(p.irq, e_ours)) return -1;
     wr(IMS, 1u << 7 | 1u << 6 | 1u << 4);        /* frames received, overrun, ring running low */
-    nic_fmt(what, cap, "Intel %s, interrupt line %d", models[k].name, irq & ~IRQ_LEVEL);
+    nic_fmt(what, cap, "Intel %s, interrupt line %d", models[k].name, p.irq & ~IRQ_LEVEL);
     return 0;
 }
 
@@ -91,10 +89,7 @@ static uint8_t *e_txbuf(void) { return txmem; }
 
 static void e_rx_wait(void)
 {
-    msg_t m = { 0 };
-    ipc_recv(irq_port, &m);
-    rd(ICR);                                     /* (reading clears it and lowers the line) */
-    acked = 0;
+    if (!(rx[rx_next].status & DD)) nic_sleep();
 }
 
 static size_t e_rx_take(uint8_t *batch, size_t cap)
@@ -115,10 +110,6 @@ static size_t e_rx_take(uint8_t *batch, size_t cap)
         given = 1;
     }
     if (given) { dma_wmb(); wr(RDT, (rx_next + NRX - 1) % NRX); }   /* the buffers go back to the card */
-    if (!acked && !(rx[rx_next].status & DD)) {  /* all taken: the line may fire again */
-        irq_ack(irq & ~IRQ_LEVEL);
-        acked = 1;
-    }
     return n;
 }
 
