@@ -454,13 +454,36 @@ static void canvas_arrange(ui_widget *w)
     ui_event e = { UI_EV_SIZE, 0, w->a, w->b, 0, 0 };
     if (w->fn) ((ui_event_fn)(void (*)(void))w->fn)(w, &e, w->data);
 }
+/* A texture of the 3D card in it: value = the texture, c = its width, d = height, dir = its first row is the top
+ * one, pad = where the desktop was told it is. */
+static long canvas_tell(ui_widget *w)
+{
+    int32_t at[3] = { w->x, w->y, w->dir };
+    w->pad = w->x | w->y << 16;
+    return ui_sys_call(ATLAS_WIN_CARD, (uint64_t)w->app->win, (uint64_t)w->value, (uint64_t)w->c | (uint64_t)w->d << 16, at, sizeof at, 0, 0);
+}
+int ui_canvas_card(ui_widget *w, uint32_t texture, int width, int height, int top)
+{
+    if (!texture) return (int)ui_sys_call(ATLAS_WIN_CARD, (uint64_t)w->app->win, 0, 0, 0, 0, 0, 0);
+    if (width > w->w || height > w->h) return 0;          /* (of its size before: the next one fits) */
+    int same = w->value && w->c == width && w->d == height && w->dir == !!top && w->pad == (w->x | w->y << 16);
+    w->value = (int)texture; w->c = width; w->d = height; w->dir = !!top;
+    long r = canvas_tell(w);
+    if (r < 0) w->value = 0;
+    if (r < 0 || !same) ui_dirty(w);
+    return (int)r;
+}
 static void canvas_draw(ui_widget *w)
 {
     uint32_t *px = w->ext;
     int x0 = w->x > A->cx0 ? w->x : A->cx0, x1 = w->x + w->a < A->cx1 ? w->x + w->a : A->cx1;
     int y0 = w->y > A->cy0 ? w->y : A->cy0, y1 = w->y + w->b < A->cy1 ? w->y + w->b : A->cy1;
+    if (w->value && (w->c > w->w || w->d > w->h)) w->value = 0;
+    if (w->value && w->pad != (w->x | w->y << 16)) canvas_tell(w);
     if (!px || x0 >= x1) return;
     for (int y = y0; y < y1; y++)
+        if (w->value && y - w->y < w->d) for (int x = x0; x < x1; x++) A->px[(size_t)y * A->W + x] = x - w->x < w->c ? ATLAS_SEE : 0xffffff;
+        else
         memcpy(A->px + (size_t)y * A->W + x0, px + (size_t)(y - w->y) * w->a + (x0 - w->x), (size_t)(x1 - x0) * 4);
 }
 static int canvas_event(ui_widget *w, const ui_event *e)

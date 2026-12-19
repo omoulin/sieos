@@ -336,13 +336,14 @@ $(WB)/stamp/khronos: $(WB)/toolchain.stamp
 	    $(foreach d,EGL GLES2 GLES3 KHR,mesa-$(MESA_VER)/include/$(d))
 	touch $@
 
-# ---- libepoxy: WebKit's GL calls go through it. No GL on SIEOS yet (Skia on
-# the CPU): WebKit's build requires it, and at run time it finds no GL
+# ---- libepoxy: WebKit's GL calls go through it, to the Mesa linked into the
+# browser (webkit.mk); in a program without one it finds no GL (Skia on the CPU)
 EPOXY_VER := 1.5.10
 EPOXY_SHA := 072cda4b59dd098bba8c2363a6247299db1fa89411dc221c8b81b8ee8192e623
-$(WB)/stamp/libepoxy: $(WB)/stamp/khronos
+$(WB)/stamp/libepoxy: user/web/patches/libepoxy-01-linked.patch $(WB)/stamp/khronos
 	$(call fetch,https://download.gnome.org/sources/libepoxy/$(basename $(EPOXY_VER))/libepoxy-$(EPOXY_VER).tar.xz,libepoxy-$(EPOXY_VER).tar.xz,$(EPOXY_SHA))
 	$(call unpack,libepoxy,libepoxy-$(EPOXY_VER).tar.xz)
+	patch -s -d $(WB)/src/libepoxy -p1 < user/web/patches/libepoxy-01-linked.patch
 	rm -rf $(WB)/build/libepoxy && cd $(WB)/src/libepoxy && $(MESONSET) $(CURDIR)/$(WB)/build/libepoxy -Ddocs=false -Dglx=no \
 	    -Degl=yes -Dx11=false -Dtests=false -Dc_args=-DEGL_NO_X11 >/dev/null
 	$(PKGENV) $(NINJA) -C $(WB)/build/libepoxy >/dev/null && $(PKGENV) $(MESON) install -C $(WB)/build/libepoxy --destdir $(SR) --no-rebuild >/dev/null

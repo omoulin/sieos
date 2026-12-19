@@ -1,0 +1,34 @@
+libepoxy finds an EGL linked into the program (SIEOS has no dynamic linking):
+Mesa's, in the browser (user/web/webkit.mk). Without one it finds no GL, as before.
+
+--- a/src/dispatch_common.c
++++ b/src/dispatch_common.c
+@@ -289,6 +289,10 @@
+     library_initialized = true;
+ }
+ 
++/* SIEOS: no dynamic linking. A program linked with Mesa (docs/gl.md) has its
++ * EGL in it, which knows all of EGL's and OpenGL ES's functions by name. */
++extern void *linked_egl(const char *name) __asm__("eglGetProcAddress") __attribute__((weak));
++
+ static bool
+ get_dlopen_handle(void **handle, const char *lib_name, bool exit_on_fail, bool load)
+ {
+@@ -309,7 +313,7 @@
+         if (!load)
+             flags |= RTLD_NOLOAD;
+ 
+-        *handle = dlopen(lib_name, flags);
++        *handle = linked_egl && (!strcmp(lib_name, EGL_LIB) || !strcmp(lib_name, GLES2_LIB)) ? (void *)1 : dlopen(lib_name, flags);
+         if (!*handle) {
+             if (exit_on_fail) {
+                 fprintf(stderr, "Couldn't open %s: %s\n", lib_name, dlerror());
+@@ -334,7 +338,7 @@
+ #ifdef _WIN32
+     result = GetProcAddress(*handle, name);
+ #else
+-    result = dlsym(*handle, name);
++    result = *handle == (void *)1 ? linked_egl(name) : dlsym(*handle, name);
+     if (!result)
+         error = dlerror();
+ #endif

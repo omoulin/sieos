@@ -127,6 +127,10 @@ void        ui_set_icon(ui_widget *tool, int icon);
 ui_widget  *ui_canvas(ui_widget *parent, ui_event_fn fn, void *data);
 uint32_t   *ui_canvas_pixels(ui_widget *w, int *width, int *height);
 void        ui_canvas_damage(ui_widget *w, int x, int y, int width, int height);
+/* Or a texture of the 3D card at its top left (the program's, or lent to it: mk/gpu3d.h), that stays on the card;
+ * top: its first row is the top one. Again for each picture, another texture than the one shown. -> 0 shown;
+ * < 0: the desktop is not on the card (texture 0 asks only that): draw pixels. */
+int         ui_canvas_card(ui_widget *w, uint32_t texture, int width, int height, int top);
 
 /* ---- Menus: a bar of menus, or a menu of its own shown at a place (right click). */
 ui_widget  *ui_menubar(ui_widget *parent);

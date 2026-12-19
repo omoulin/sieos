@@ -116,7 +116,9 @@ subsets, ~2-6 MB).
 
 **8. No GL, no GStreamer at first.** Skia on the CPU, compositing off,
 frames in shared memory. libepoxy is still a build dependency (headers,
-and a dispatcher that finds no GL at run time); no Mesa.
+and a dispatcher that finds no GL at run time); no Mesa. (Since
+2026-12-19 Mesa is linked in and pages are drawn on QEMU's 3D card where
+the desktop is on it: [gl.md](gl.md). WebGL stays off.)
 
 ## The process model on SIEOS
 

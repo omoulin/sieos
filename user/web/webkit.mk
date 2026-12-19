@@ -51,22 +51,26 @@ WK_INC    := $(addprefix -I$(WKB)/,DerivedSources/ForwardingHeaders/wpe DerivedS
              -I$(WB)/src/webkit/Source/WebKit/WPEPlatform    # (as wpe-webkit-2.0-uninstalled.pc says)
 WK_LINK    = $$(awk '/^build bin\/WPEWebProcess:/{f=1} f&&/^  LINK_LIBRARIES =/{sub(/^  LINK_LIBRARIES = /,""); print; exit}' $(CURDIR)/$(WKB)/build.ninja)
 WK_CC      = $(PKGENV) $(WB)/bin/cc -Os -c -Iuser/web -Iinclude $(WK_INC) $$($(PKGENV) $(PKGCONF) --cflags gio-2.0 libsoup-3.0 libpng)
-define wk_program  # $(1): the program, $(2): its objects
+define wk_program  # $(1): the program, $(2): its objects, $(3): libraries of its own
 	$(PKGENV) $(WB)/bin/c++ -Os -c -o $(WB)/multicall.o user/web/multicall.cpp
 	cd $(WKB) && $(PKGENV) $(CURDIR)/$(WB)/bin/c++ -o $(CURDIR)/$(1) $(foreach o,$(2) $(WB)/multicall.o,$(CURDIR)/$(o)) $(WK_LINK) \
-	    $$($(PKGENV) $(PKGCONF) --static --libs $(WK_PKGS))
+	    $$($(PKGENV) $(PKGCONF) --static --libs $(WK_PKGS)) $(3)
 	$(LLVM)/bin/llvm-strip -o $(1).strip $(1)
 endef
 $(WB)/web-render: tests/web/render.c user/web/multicall.cpp $(WB)/stamp/webkit
 	$(WK_CC) -o $@.o $<
 	$(call wk_program,$@,$@.o)
 # /bin/web, the browser (user/web/browser.c) on SIEOS's WPE platform
-# (user/web/platform: windows of the desktop, mk/atlas.h)
+# (user/web/platform: windows of the desktop, mk/atlas.h). Mesa (docs/gl.md)
+# is in it, for QEMU's 3D card: libepoxy takes its EGL (patches/libepoxy-01-linked.patch)
+WEB_MESA  := $(CURDIR)/$(B)/gl/mesa/_b/src
+WEB_GL    := -Wl,-u,eglGetProcAddress -Wl,--start-group $(WEB_MESA)/egl/libEGL.a $(WEB_MESA)/mesa/glapi/es2api/libGLESv2.a \
+             $(WEB_MESA)/gallium/targets/dri/libgallium-$(MESA_VER).a -Wl,--end-group -lz
 $(WB)/web: user/web/browser.c user/web/platform/sieos-platform.c user/web/platform/sieos-platform.h include/mk/atlas.h \
-           include/sieos/ui.h $(WB)/libui-posix.a user/web/multicall.cpp $(WB)/stamp/webkit
+           include/mk/gpu3d.h include/sieos/ui.h $(WB)/libui-posix.a user/web/multicall.cpp $(WB)/stamp/webkit $(B)/gl/mesa.stamp
 	$(WK_CC) -o $(WB)/browser.o user/web/browser.c
 	$(WK_CC) -o $(WB)/sieos-platform.o user/web/platform/sieos-platform.c
-	$(call wk_program,$@,$(WB)/browser.o $(WB)/sieos-platform.o $(WB)/libui-posix.a)
+	$(call wk_program,$@,$(WB)/browser.o $(WB)/sieos-platform.o $(WB)/libui-posix.a,$(WEB_GL))
 # atlaswin (tests/web/atlaswin.c): a window of the desktop from a libposix program
 $(WB)/atlaswin: tests/web/atlaswin.c include/mk/atlas.h $(SYSROOT)/usr/lib/libc.a | $(WB)/toolchain.stamp
 	$(WB)/bin/cc -Os -Iinclude -o $@ $<

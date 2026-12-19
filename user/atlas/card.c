@@ -49,7 +49,7 @@ void card_show(int x0, int y0, int x1, int y1, int px, int more)
     if (ask(G3_SHOW, 0, 0, 0, msg, sizeof *s + (px ? (size_t)(x1 - x0) * (size_t)(y1 - y0) * 4 : 0), 0, 0) < 0 && on) { on = 0; lost = 1; }
 }
 
-void card_small(uint32_t res, int pid, uint32_t *px)
+void card_small(uint32_t res, int pid, int top, uint32_t *px)
 {
-    if (ask(G3_SMALL, res, (uint64_t)pid, CARD_S | CARD_S << 16, 0, 0, px, CARD_S * CARD_S * 4) < 0) memset(px, 0, CARD_S * CARD_S * 4);
+    if (ask(G3_SMALL, res, (uint64_t)pid, CARD_S | CARD_S << 16 | (uint64_t)top << 32, 0, 0, px, CARD_S * CARD_S * 4) < 0) memset(px, 0, CARD_S * CARD_S * 4);
 }

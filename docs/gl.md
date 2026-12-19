@@ -103,7 +103,10 @@ picture there, and `vgpu` has the card draw the windows, then the picture
 over them, so a menu or a shadow over an OpenGL window is as over any
 other. (Glass over one shows it blurred as it was when the glass was last
 drawn.) Only atlas, as root, may do this, and only with textures of the
-program whose window it is. If the card stops answering, atlas goes to
+program whose window it is. A program may lend
+a texture to another, whose window it is in (`G3_LEND`), and a texture may
+fill only a part of a window, under what the program draws there
+(`ATLAS_SEE`): the browser uses both. If the card stops answering, atlas goes to
 another screen, and programs read their pictures back as on a machine
 without it.
 
@@ -112,6 +115,24 @@ often, for the 12 ms its picture took to come back are gone; each change of
 the screen appears whole. The desktop's own drawing is the processor's
 still, and costs the same: a full screen takes 2 ms to draw and 2 to hand
 over, against 4 in video memory.
+
+**The browser** (the package `web`) has Mesa in it too. With the desktop on
+the card, WebKit draws pages with OpenGL, and a page's picture goes from
+the process that draws it to the screen without leaving the card; the
+toolbar and menus are the toolkit's, over it. Elsewhere, or with
+`export WEB_GL=0`, the processor draws as before. The window at its
+largest (1656 x 957), x86-64, pictures a second:
+
+| | Scrolling a long page | 24 turning boxes and a canvas |
+|---|---|---|
+| plain VGA, the processor draws | 17 | (too slow to finish) |
+| the 3D card's desktop, the processor draws | 23 | 27 |
+| the 3D card draws, pictures read back | 23 | 30 |
+| the 3D card draws, pictures stay there | 62 | 62 |
+
+62 is the browser's own clock (16 ms), not the card's limit. If the card's
+driver ends while a page is open, the desktop comes back but that page
+does not: quit the browser and start it again.
 
 QEMU cannot take a screenshot of such a card (`screendump`): the tests ask
 its VNC server, on a socket in their folder (`tools/qdesk.py`).

@@ -1,7 +1,7 @@
 WPE without GL: with WEBKIT_DISABLE_COMPOSITING_MODE=1 (GTK's variable, which WPE
 ignored), hardware acceleration and compositing are off (pages drawn by Skia on
 the CPU into shared memory: NonCompositedFrameRenderer) and the WebProcess
-makes no EGL display. SIEOS has no GL yet (docs/webkit-plan.md, decision 8).
+makes no EGL display. For screens without a 3D card (docs/gl.md).
 
 --- a/Source/WebKit/UIProcess/wpe/WebPreferencesWPE.cpp
 +++ b/Source/WebKit/UIProcess/wpe/WebPreferencesWPE.cpp

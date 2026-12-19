@@ -92,7 +92,9 @@ gives up on it: clients get "no sound card".
   to the samples already there, at the program's volume, and held within
   16 bits. A program that starts, or comes late, goes on 43 ms ahead of
   what plays now; one that keeps up is never moved, so its sound is
-  unbroken. Bluetooth headphones are not mixed: each write goes on to btd.
+  unbroken. The reply to `AUDIO_WRITE` also says how much of its sound is
+  still to be heard (w[2]), by which a player shows where a song is and
+  paces itself. Bluetooth headphones are not mixed: each write goes on to btd.
 - **Media keys** (`AUDIO_KEY`, `MK_...`: the AV/C operation ids, so btd
   passes a headset's buttons on unchanged; [bluetooth.md](bluetooth.md#remote-control-avrcp)).
   Pause: the writer's next `AUDIO_WRITE` is held (nothing taken; the

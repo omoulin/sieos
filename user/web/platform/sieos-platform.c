@@ -3,15 +3,17 @@
  * header). Public WPEPlatform API only, as an out-of-tree platform is
  * written:
  *
- *   SieDisplay   no GL (WebKit draws with Skia on the CPU into shared
- *                memory), a keymap that passes key values through
+ *   SieDisplay   no GL of its own (WebKit draws with Skia into shared
+ *                memory, or on the 3D card: browser.c), a keymap that
+ *                passes key values through
  *   SieToplevel  an atlas window: its pixels in shared memory, a thread
  *                waiting for its input, which the main loop turns into
  *                WPE events for the view under the pointer (or with the keys);
  *                or hosted: pixels the program gives (a UI toolkit canvas,
  *                sieos/ui.h), its input passed on by the program
  *   SieView      a box in its window: each frame WebKit renders (a
- *                WPEBufferSHM) is copied there, and atlas told what changed
+ *                WPEBufferSHM) is copied there, and atlas told what changed;
+ *                or it is a texture of the 3D card, which atlas shows
  *
  * Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
  */
@@ -20,7 +22,10 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/random.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include "mk/atlas.h"
+#include "mk/gpu3d.h"
 #include "mk/proto.h"
 
 /* ---- The keymap: atlas gives characters; they go as key values. */
@@ -48,7 +53,7 @@ static void sie_keymap_class_init(SieKeymapClass *c)
 static void sie_keymap_init(SieKeymap *k) { (void)k; }
 
 /* ---- The view: a box in its window. */
-typedef struct { WPEView parent; int x, y, w, h; WPEBuffer *done; } SieView;
+typedef struct { WPEView parent; int x, y, w, h; WPEBuffer *done, *shown; } SieView;   /* shown: on the card's screen now */
 typedef struct { WPEViewClass parent; } SieViewClass;
 G_DEFINE_FINAL_TYPE(SieView, sie_view, WPE_TYPE_VIEW)
 
@@ -84,6 +89,21 @@ static void damage(SieToplevel *t, const atlas_rect_t *r, int n)
     atlas(&m);
 }
 
+/* ---- A frame that stays on the 3D card: WebKit's shared memory carries only its texture's number. The process
+ * that draws the page lends it to the one with the window (its parent). */
+typedef struct { uint32_t magic, texture, top; } frame_t;
+#define FRAME_MAGIC 0x44334753u
+uint32_t sieos_gl_texture(unsigned id) __attribute__((weak));   /* (Mesa's, user/gl/mesa.patch) */
+int sieos_card_frame(unsigned texture, int top, void *to)
+{
+    if (!getenv("SIEOS_WEB_CARD") || !sieos_gl_texture) return 0;
+    frame_t f = { FRAME_MAGIC, sieos_gl_texture(texture), (uint32_t)top };
+    sieos_msg_t m = { .w = { G3_LEND, f.texture, (uint64_t)getppid() } };
+    if (!f.texture || sieos_call("gpu3d", &m) < 0) return 0;
+    memcpy(to, &f, sizeof f);
+    return 1;
+}
+
 /* Each frame: copied into the window (the view's box, clipped), atlas told. */
 static gboolean released(gpointer data)
 {
@@ -91,6 +111,15 @@ static gboolean released(gpointer data)
     WPEBuffer *b = v->done;
     v->done = 0;
     if (b) { wpe_view_buffer_rendered(WPE_VIEW(v), b); wpe_view_buffer_released(WPE_VIEW(v), b); g_object_unref(b); }
+    g_object_unref(v);
+    return G_SOURCE_REMOVE;
+}
+static gboolean card_rendered(gpointer data)
+{
+    SieView *v = data;
+    WPEBuffer *b = v->done;
+    v->done = 0;
+    if (b) { wpe_view_buffer_rendered(WPE_VIEW(v), b); g_object_unref(b); }
     g_object_unref(v);
     return G_SOURCE_REMOVE;
 }
@@ -103,6 +132,16 @@ static gboolean view_render(WPEView *view, WPEBuffer *buffer, const WPERectangle
         WPEBufferSHM *shm = WPE_BUFFER_SHM(buffer);
         gsize len;
         const guint8 *src = g_bytes_get_data(wpe_buffer_shm_get_data(shm), &len);
+        const frame_t *f = (const frame_t *)src;
+        if (t->host && t->host->card && len >= sizeof *f && f->magic == FRAME_MAGIC) {
+            t->host->card(t->host->data, f->texture, v->x, v->y, wpe_buffer_get_width(buffer), wpe_buffer_get_height(buffer), f->top == 1);
+            if (v->done) { wpe_view_buffer_rendered(view, v->done); g_object_unref(v->done); }   /* (the one shown stays WebKit's */
+            if (v->shown && v->shown != buffer) wpe_view_buffer_released(view, v->shown);        /* to draw in only after it) */
+            g_set_object(&v->shown, buffer);
+            v->done = g_object_ref(buffer);
+            g_idle_add(card_rendered, g_object_ref(v));
+            return TRUE;
+        }
         guint stride = wpe_buffer_shm_get_stride(shm);
         int bw = wpe_buffer_get_width(buffer), bh = wpe_buffer_get_height(buffer);
         int w = bw < v->w ? bw : v->w, h = bh < v->h ? bh : v->h;

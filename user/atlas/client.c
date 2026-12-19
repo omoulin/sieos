@@ -27,6 +27,7 @@ typedef struct {
     uint64_t shm;                       /* the pixels: mapped at px, bw x bh */
     uint32_t *px; int bw, bh; size_t bsize;
     uint32_t res, *small; uint64_t small_t;   /* or a texture on the 3D card (bw x bh), and it shrunk, since when */
+    int in[4], top;                     /* ... or over a box of the pixels: its x, y, width, height (0: not so); its first row the top one */
     int cx0, cy0, cx1, cy1;             /* where the insides were drawn last (screen) */
     int sw, sh;                         /* the size last told (ATW_SIZE) */
     long waiter;                        /* its ATLAS_WIN_EVENT, waiting (0: none) */
@@ -41,7 +42,7 @@ static void unmap(client_t *c)
 {
     if (c->px) sys_munmap(c->px, c->bsize, 0);
     free(c->small);
-    c->small = 0; c->res = 0; c->px = 0; c->bw = c->bh = 0; c->bsize = 0;
+    c->small = 0; c->res = 0; c->in[2] = 0; c->px = 0; c->bw = c->bh = 0; c->bsize = 0;
 }
 
 static void flush(client_t *c)          /* the waiting call gets what is queued */
@@ -90,6 +91,8 @@ void client_info(int w, char *t, size_t cap)
     if (c && c->bw) { char *p = t; p += num(p, c->bw); p += strlcpy(p, " x ", 4); p[num(p, c->bh)] = 0; (void)cap; }
 }
 
+static int inside(const client_t *c) { const int *b = c->in; return b[0] >= 0 && b[1] >= 0 && b[2] <= c->bw - b[0] && b[3] <= c->bh - b[1]; }
+
 /* Its insides: the program's pixels, 1:1 at the top left (stretched while
  * a new size is on its way); a new size told when the window changed. */
 void client_draw(int w, int x0, int y0, int x1, int y1, int focused)
@@ -105,9 +108,14 @@ void client_draw(int w, int x0, int y0, int x1, int y1, int focused)
     hitbox(c->cx0, c->cy0, c->cx1, c->cy1, H_CLIENT, w);
     if (c->res && card_on()) {
         uint64_t t = sys_clock();
-        if (!c->small_t || t - c->small_t > 300000000) { card_small(c->res, c->pid, c->small); c->small_t = t; }
-        dl_card(c->cx0, c->cy0, c->cx1, c->cy1, c->res, c->pid, c->bw, c->bh, c->small);
-        return;
+        int part = c->in[2] > 0;
+        if (!part || (c->px && inside(c))) {
+            if (!c->small_t || t - c->small_t > 300000000) { card_small(c->res, c->pid, c->top, c->small); c->small_t = t; }
+            const int all[4] = { 0, 0, c->bw, c->bh };
+            dl_card(c->cx0, c->cy0, c->cx1, c->cy1, c->res, c->pid, part ? c->in : all, c->bw, c->bh, c->top, c->small);
+            if (part) dl_client(c->cx0, c->cy0, c->cx1, c->cy1, c->px, c->bw, c->bh, 2);
+            return;
+        }
     }
     if (!c->px) { dl_rect(c->cx0, c->cy0, c->cx1, c->cy1, 0, C_TERM); return; }   /* (a plain ground until its first frame) */
     dl_client(c->cx0, c->cy0, c->cx1, c->cy1, c->px, c->bw, c->bh, 1);   /* (its own colours, whatever the look) */
@@ -208,7 +216,7 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         if (!p || (long)p < 0) { r = -EINVAL; break; }
         void *old = c->px;
         size_t on = c->bsize;
-        c->res = 0;
+        if (!c->in[2]) c->res = 0;
         c->px = p; c->bw = w; c->bh = h; c->bsize = size; c->shm = m->w[2];
         atlas_rebuild();                               /* (the pointer's moves draw from the last list: it named the old pixels) */
         if (old) sys_munmap(old, on, 0);
@@ -243,10 +251,15 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         if (!card_on()) { r = -ENOSYS; break; }
         if (!m->w[2]) break;
         if (!w || !h) { r = -EINVAL; break; }
-        if (!c->res || w != c->bw || h != c->bh) {     /* (its first, or a new size: a hole made for it) */
-            unmap(c);
-            if (!(c->small = malloc(CARD_S * CARD_S * 4))) { r = -ENOMEM; break; }
-            c->res = (uint32_t)m->w[2]; c->bw = w; c->bh = h; c->small_t = 0;
+        const int32_t *at = (const int32_t *)data;
+        int part = m->rlen == 12;
+        if (part && (!c->px || at[0] < 0 || at[1] < 0 || w > c->bw - at[0] || h > c->bh - at[1])) { r = -EINVAL; break; }
+        if (!c->res || (part ? w != c->in[2] || h != c->in[3] || at[0] != c->in[0] || at[1] != c->in[1] || (at[2] == 1) != c->top
+                             : c->in[2] || w != c->bw || h != c->bh)) {   /* (its first, or a new place: a hole made for it) */
+            if (!part) unmap(c);
+            if (!c->small && !(c->small = malloc(CARD_S * CARD_S * 4))) { r = -ENOMEM; break; }
+            c->res = (uint32_t)m->w[2]; c->small_t = 0; c->top = part && at[2] == 1;
+            if (part) { c->in[0] = at[0]; c->in[1] = at[1]; c->in[2] = w; c->in[3] = h; } else { c->bw = w; c->bh = h; }
             atlas_rebuild();
             if (atlas_client_visible(W_CLIENT0 + (int)(c - cl))) redraw_box(c->cx0, c->cy0, c->cx1, c->cy1);
             break;

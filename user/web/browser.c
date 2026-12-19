@@ -21,7 +21,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <wpe/webkit.h>
+#include <sieos/sieos.h>
 #include <sieos/ui.h>
+#include "mk/gpu3d.h"
 #include "platform/sieos-platform.h"
 
 #define START "file:///lib/web/start.html"
@@ -169,7 +171,14 @@ static void canvas_event(ui_widget *c, const ui_event *e, void *d)
 }
 static void host_damage(gpointer d, int x, int y, int w, int h) { (void)d; ui_canvas_damage(canvas, x, y, w, h); ui_flush(app); }
 static void host_title(gpointer d, const char *t) { (void)d; ui_set_title(app, t); }
-static const SieosHost host = { host_damage, host_title, 0 };
+static gboolean host_card(gpointer d, guint32 texture, int x, int y, int w, int h, gboolean t)
+{
+    (void)d; (void)x; (void)y;                       /* (the page fills the canvas) */
+    int r = ui_canvas_card(canvas, texture, w, h, t);
+    ui_flush(app);
+    return r >= 0;
+}
+static const SieosHost host = { host_damage, host_title, 0, host_card };
 static void layout(WPEToplevel *tl, int w, int h, gpointer data) { (void)tl; (void)data; sieos_view_place(webkit_web_view_get_wpe_view(page), 0, 0, w, h); }
 
 /* The window's input: a thread waits for it, GLib's loop dispatches it. */
@@ -194,17 +203,31 @@ static gpointer reader(gpointer data)
     }
 }
 
+/* The desktop is on QEMU's 3D card (the package gl): WebKit draws pages with it. */
+static int card(void)
+{
+    static uint8_t caps[4096];
+    sieos_msg_t m = { .w = { G3_CAPS }, .rbuf = caps, .rlen = sizeof caps };
+    const char *e = getenv("WEB_GL");                /* (WEB_GL=0: no) */
+    return !(e && *e == '0') && !access("/bin/vgpu", X_OK) && sieos_call("gpu3d", &m) > 0 && ui_canvas_card(ui_root(app), 0, 0, 0, 0) >= 0;
+}
+
 int sieos_webkit_process(int argc, char **argv, int *status);   /* (multicall.cpp) */
 
 int main(int argc, char **argv)
 {
     int status;
     if (sieos_webkit_process(argc, argv, &status)) return status;   /* started as WebKit's WebProcess or NetworkProcess */
-    setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", 1);   /* no GL on SIEOS (user/web/patches/webkit-04-no-gl.patch) */
-    setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1", 1);
     loop = g_main_loop_new(NULL, FALSE);
     app = ui_app_new("Web");
     if (!app) { fprintf(stderr, "web: no window on the desktop\n"); return 1; }
+    if (card()) {                                        /* (before WebKit starts: its processes get these) */
+        setenv("GALLIUM_DRIVER", "virpipe", 1);          /* Mesa's virgl (docs/gl.md) */
+        setenv("SIEOS_WEB_CARD", "1", 1);                /* its pictures stay on the card (patches/webkit-07-card.patch) */
+    } else {
+        setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", 1);   /* the processor draws (patches/webkit-04-no-gl.patch) */
+        setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1", 1);
+    }
     WPEDisplay *d = sieos_display_new();
     GError *err = NULL;
     if (!wpe_display_connect(d, &err)) { fprintf(stderr, "web: %s\n", err->message); return 1; }

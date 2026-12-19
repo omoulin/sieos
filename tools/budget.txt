@@ -68,7 +68,7 @@ python        elf      308K    452K
 scriptures    elf      264K    332K
 python.pkg    file     202K    203K   pkg/python.pkg
 scriptures.pkg file    580K    576K   pkg/scriptures.pkg
-web.pkg       file    35.6M   36.4M   pkg/web.pkg
+web.pkg       file    37.3M   37.9M   pkg/web.pkg
 doom.pkg      file    10.6M   10.6M   pkg/doom.pkg
 gl.pkg        file     4.2M    4.2M   pkg/gl.pkg
 music.pkg     file     1.1M    1.0M   pkg/music.pkg

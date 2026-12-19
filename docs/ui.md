@@ -156,6 +156,7 @@ void *data)` (`ui_fn`), given with the widget or later with `ui_on`.
 | `ui_list(parent, ncol, titles, fn, d)` | rows and columns, a header, a scroll bar: rows from `ui_list_model(w, rows, cell, d)` (`cell(d, row, col)` gives each cell's text, asked only for rows shown: any number of rows); `ui_list_widths(w, chars)`; `ui_list_on_select(w, fn, d)` when the chosen row changes; `fn` on Enter or a double click; Up, Down, Page Up and Down, Home, End, the wheel |
 | `ui_toolbar(parent)`, `ui_tool(bar, icon, text, fn, d)`, `ui_set_icon(tool, icon)` | a bar of flat buttons: an icon (`UI_ICON_BACK`, `FORWARD`, `RELOAD`, `STOP`, `MENU`, `PLUS`, `MINUS`) or text |
 | `ui_canvas(parent, fn, d)` | the program's own pixels: `ui_canvas_pixels(w, &width, &height)` (0x00RRGGBB, `width` to a row), `ui_canvas_damage(w, x, y, width, height)` after drawing; `fn(w, event, d)` gets its input (x, y in it), focus, and `UI_EV_SIZE` when it changes size (new pixels: ask again). Never themed |
+| `ui_canvas_card(w, texture, width, height, top)` | or a texture of the 3D card there, which never leaves it ([gl.md](gl.md)); -> < 0: the desktop is not on the card |
 
 ### Menus
 

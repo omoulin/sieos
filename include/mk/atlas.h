@@ -32,7 +32,10 @@
  *                     first row the lowest), w[3] = width | height << 16: the window's insides from now
  *                     on, instead of a buffer; it stays on the card. Again for each picture, another
  *                     texture than the one shown -> 0 once shown; -ENOSYS: the desktop is not on the
- *                     card (w[2] = 0 asks only that): show a buffer
+ *                     card (w[2] = 0 asks only that): show a buffer.
+ *                     With sbuf = int32_t[3] (x, y, 1 if its first row is the top one): the texture (also
+ *                     one lent to the caller, G3_LEND) is at x, y of the window's buffer, all inside it, and
+ *                     shows where the buffer's pixels are ATLAS_SEE: what the program draws there stays over it
  *
  * Keys: the character (Ctrl applied) or a KEY_...: Ctrl+F (6), Ctrl+V (22),
  * Ctrl+Enter and Ctrl+Shift+letter come to the window too (the desktop
@@ -48,6 +51,7 @@
 
 enum { ATLAS_WIN_OPEN = 130, ATLAS_WIN_BUFFER, ATLAS_WIN_DAMAGE, ATLAS_WIN_EVENT, ATLAS_WIN_TITLE, ATLAS_WIN_CLOSE,
        ATLAS_WIN_CLIP_GET, ATLAS_WIN_CLIP_SET, ATLAS_WIN_THEME, ATLAS_WIN_RAWKEYS, ATLAS_WIN_CARD };
+#define ATLAS_SEE 0x5effffffu
 #define ATLAS_WIN_MAX 8                  /* windows of other programs at once */
 
 typedef struct { int32_t x0, y0, x1, y1; } atlas_rect_t;

@@ -49,7 +49,8 @@ static uint64_t req_pa, rsp_pa, pix_pa;
 static int ready, dead;                          /* the card is there; it stopped answering */
 static uint32_t capid, capver, capsize;
 static int ctx_pid[NCTX];                        /* whose context (its number - 1), 0: free */
-static uint16_t res_w[NRES], res_h[NRES], res_fmt[NRES];   /* its size and pixels (virgl's number for them) */
+static uint16_t res_w[NRES], res_h[NRES], res_fmt[NRES];   /* its size and pixels (virgl's number for them; 0: no picture) */
+static int res_to[NRES];                         /* the program it is lent to (G3_LEND), or 0 */
 static uint8_t res_ctx[NRES];                    /* a resource's context (its number - 1), 0: free */
 static uint32_t res_next;
 static int scr_pid, scr_w, scr_h, small;        /* whose the screen is (0: nobody's); SMALL is there */
@@ -134,7 +135,7 @@ static void res_free(uint32_t r)
     send(2);
     begin(RES_UNREF, 0)[0] = r;
     send(2);
-    res_ctx[r - 1] = 0;
+    res_ctx[r - 1] = 0; res_to[r - 1] = 0;
 }
 
 static void ctx_end(int c)
@@ -269,9 +270,9 @@ static long screen(int pid, int w, int h)
     return 0;
 }
 
-static int lend(uint32_t r, int pid)             /* that program's texture, for our context -> it is */
+static int lend(uint32_t r, int pid)             /* that program's texture (or lent to it), for our context -> it is */
 {
-    if (r < 1 || r > NRES || !res_ctx[r - 1] || ctx_pid[res_ctx[r - 1] - 1] != pid) return 0;
+    if (r < 1 || r > NRES || !res_ctx[r - 1] || !res_fmt[r - 1] || (ctx_pid[res_ctx[r - 1] - 1] != pid && res_to[r - 1] != pid)) return 0;
     begin(CTX_ATTACH, OURS)[0] = r;               /* (again: nothing happens) */
     return !send(2);
 }
@@ -303,8 +304,8 @@ static long show(const uint8_t *in, uint64_t len)
     int32_t box[4] = { s.x0, s.y0, s.x1, s.y1 }, c[4];
     int n = 0, which[G3_WINS];
     for (uint32_t i = 0; i < s.nwin; i++)
-        if (s.win[i].w > 0 && s.win[i].h > 0 && clip(&s.win[i].x0, box, c) && lend(s.win[i].res, s.win[i].pid)) {
-            corners(v + 16 * n, &s.win[i].x0, 1);
+        if (s.win[i].w > 0 && s.win[i].h && clip(&s.win[i].x0, box, c) && lend(s.win[i].res, s.win[i].pid)) {
+            corners(v + 16 * n, &s.win[i].x0, s.win[i].h > 0);
             which[n++] = (int)i;
         }
     corners(v + 16 * n, all, 0);
@@ -319,7 +320,7 @@ static long show(const uint8_t *in, uint64_t len)
         uint32_t r = s.win[which[i]].res;
         const int32_t *d = &s.win[which[i]].x0;
         view(H_WIN, r, res_fmt[r - 1]);
-        draw(H_WIN, i, d[2] - d[0] != s.win[which[i]].w || d[3] - d[1] != s.win[which[i]].h);
+        draw(H_WIN, i, d[2] - d[0] != s.win[which[i]].w || d[3] - d[1] != (s.win[which[i]].h < 0 ? -s.win[which[i]].h : s.win[which[i]].h));
         CMD(C_DESTROY, O_VIEW, H_WIN);
     }
     if (n) CMD(C_BIND, O_BLEND, H_OVER);
@@ -328,7 +329,7 @@ static long show(const uint8_t *in, uint64_t len)
     if (!e && !(s.flags & G3_MORE)) scanout(OUT, FLUSH);
     return e;
 }
-static long shrunk(uint32_t r, int pid, int w, int h)   /* its pixels at pix -> their size */
+static long shrunk(uint32_t r, int pid, int w, int h, int top)   /* its pixels at pix -> their size */
 {
     if (w < 1 || h < 1 || w > 64 || h > 64) return -EINVAL;
     if (!lend(r, pid)) return -EBADF;
@@ -336,7 +337,7 @@ static long shrunk(uint32_t r, int pid, int w, int h)   /* its pixels at pix -> 
     small = 1;
     cmds();                                       /* (the card's "blit": smoothly, the top row first) */
     CMD(C_BLIT, 0, 0xf | 1 << 8, 0, 0, SMALL, 0, 1, 0, 0, 0, (uint32_t)w, (uint32_t)h, 1,
-        r, 0, res_fmt[r - 1], 0, res_h[r - 1], 0, res_w[r - 1], (uint32_t)-(int)res_h[r - 1], 1);
+        r, 0, res_fmt[r - 1], 0, top ? 0 : res_h[r - 1], 0, res_w[r - 1], top ? res_h[r - 1] : (uint32_t)-(int)res_h[r - 1], 1);
     if (cmds_send()) return -EIO;
     uint32_t *q = begin(FROM_HOST, OURS);
     q[3] = (uint32_t)w; q[4] = (uint32_t)h; q[5] = 1;
@@ -390,7 +391,12 @@ static long create(int c, const uint32_t *a)
     long e = send(6);
     if (!e) { begin(CTX_ATTACH, (uint32_t)c)[0] = r; e = send(2); }
     res_ctx[r - 1] = (uint8_t)c;
-    res_w[r - 1] = (uint16_t)v[3]; res_h[r - 1] = (uint16_t)v[4]; res_fmt[r - 1] = (uint16_t)v[1];
+    res_w[r - 1] = (uint16_t)v[3]; res_h[r - 1] = (uint16_t)v[4];
+    /* a picture that may be shown: 2D, 8 bits a colour (BGRA, BGRX, RGBA, RGBX), made to be drawn from: the card
+     * would refuse another, and from then on all that the desktop draws */
+    int fit = v[0] == 2 && (v[1] == 1 || v[1] == 2 || v[1] == 67 || v[1] == 134) && v[2] & 8 && v[8] < 2 &&
+              v[3] - 1 < 16384 && v[4] - 1 < 16384;
+    res_fmt[r - 1] = fit ? (uint16_t)v[1] : 0;
     if (e) { res_free(r); return e; }
     res_next = r % NRES;
     return r;
@@ -447,6 +453,7 @@ int main(int argc, char **argv)
         }
         case G3_CREATE: r = !c ? -ENOMEM : m.rlen != 40 ? -EINVAL : create(c, (uint32_t *)in); break;
         case G3_UNREF:  r = mine ? (res_free(res), 0) : -EBADF; break;
+        case G3_LEND:   r = mine ? (res_to[res - 1] = (int)m.w[2], 0) : -EBADF; break;
         case G3_PUT:    r = !mine ? -EBADF : m.rlen < G3_BOX ? -EINVAL : transfer(c, 0, &m, (uint32_t *)in); break;
         case G3_GET: {
             uint64_t want = ((uint32_t *)in)[0];  /* (its first word: how many bytes; the box after it) */
@@ -471,7 +478,7 @@ int main(int argc, char **argv)
         case G3_SCREEN: r = m.uid ? -EPERM : screen(m.pid, (int)(m.w[1] & 0xffff), (int)(m.w[1] >> 16 & 0xffff)); break;
         case G3_SHOW:   r = !scr_pid || m.pid != scr_pid ? -EPERM : show(in, m.rlen); break;
         case G3_SMALL:
-            r = !scr_pid || m.pid != scr_pid ? -EPERM : shrunk(res, (int)m.w[2], (int)(m.w[3] & 0xffff), (int)(m.w[3] >> 16 & 0xffff));
+            r = !scr_pid || m.pid != scr_pid ? -EPERM : shrunk(res, (int)m.w[2], (int)(m.w[3] & 0xffff), (int)(m.w[3] >> 16 & 0xffff), (int)(m.w[3] >> 32 & 1));
             if (r > 0) { a.sbuf = pix; a.slen = (uint64_t)r; }
             break;
         default: r = -ENOSYS;

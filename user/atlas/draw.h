@@ -59,10 +59,12 @@ void dl_pixmap(int x, int y, const char *const *rows, int w, int h, const char *
 void dl_image(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h);   /* w x h pixels (0x00RRGGBB, rows
                                        one after the other) stretched into the box; not copied: they must stay */
 void dl_client(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h, int raw);   /* the same; raw: another
-                                       program's pixels, shown as they are (a shadow darkens them, nothing tints them) */
-void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, int w, int h, const uint32_t *small);   /* a program's
-                                       texture on the 3D card (card.c), shown there by the card, under what is drawn after
-                                       it; small: card_small's, what glass over it shows (not copied) */
+                                       program's pixels, shown as they are (a shadow darkens them, nothing tints them); 2: but its ATLAS_SEE ones */
+void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, const int *in, int bw, int bh, int top, const uint32_t *small);
+                                    /* a program's texture on the 3D card (card.c), shown there by the card, under what is
+                                       drawn after it, where in (x, y, width, height) is of a bw x bh picture filling the box;
+                                       top: its first row is the top one; small: card_small's, what glass over it shows
+                                       (not copied) */
 void dl_pic(int x0, int y0, int x1, int y1, const uint8_t *px, const uint32_t *pal, int w, int h);   /* w x h pixels,
                                        each an index into pal (0xAARRGGBB: A its opacity), smoothly scaled into the box */
 void dl_pointer(int x, int y);      /* where the mouse pointer is drawn (on top of everything) */
@@ -100,6 +102,6 @@ void card_show(int x0, int y0, int x1, int y1, int px, int more);   /* that box 
 typedef struct { uint32_t res; int32_t pid, x0, y0, x1, y1, w, h; } cardw_t;
 extern cardw_t cardw[8];            /* the textures in the picture (dl_card), the lowest first */
 extern int cardn;
-void card_small(uint32_t res, int pid, uint32_t *px);   /* it, shrunk to CARD_S x CARD_S */
+void card_small(uint32_t res, int pid, int top, uint32_t *px);   /* it, shrunk to CARD_S x CARD_S */
 #define CARD_S 32
 int  dl_count(void);                /* items in the display list (for the statistics) */

@@ -1,0 +1,94 @@
+On QEMU's 3D card with the desktop on it (SIEOS_WEB_CARD, set by user/web/browser.c):
+a page's picture stays on the card. It is drawn into a texture instead of a
+renderbuffer, and not read back: the shared memory that WebKit passes to the
+window's process carries only the texture's number (sieos_card_frame,
+user/web/platform/sieos-platform.c). Where that fails, it is read back as before.
+
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp
+@@ -89,6 +89,10 @@
+ #include <wtf/glib/RunLoopSourcePriority.h>
+ #endif
+ 
++#include <stdlib.h>
++extern "C" int sieos_card_frame(unsigned texture, int top, void* to) __attribute__((weak));
++static bool sieosCard() { static const bool on = sieos_card_frame && getenv("SIEOS_WEB_CARD"); return on; }
++
+ namespace WebKit {
+ using namespace WebCore;
+ 
+@@ -205,18 +209,32 @@
+     if (m_colorBuffer)
+         glDeleteRenderbuffers(1, &m_colorBuffer);
+ 
++    if (m_colorTexture)
++        glDeleteTextures(1, &m_colorTexture);
++
+     WebProcess::singleton().parentProcessConnection()->send(Messages::AcceleratedBackingStore::DidDestroyBuffer(m_id), m_surface->surfaceID());
+ }
+ 
+ void AcceleratedSurface::RenderTargetShareableBuffer::initializeColorBuffer(EGLImage image)
+ {
+-    glGenRenderbuffers(1, &m_colorBuffer);
+-    glBindRenderbuffer(GL_RENDERBUFFER, m_colorBuffer);
+-    if (image)
+-        glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, image);
+-    else
+-        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, m_size.width(), m_size.height());
+-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_colorBuffer);
++    if (!image && sieosCard()) {
++        GLint previous = 0;
++        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
++        glGenTextures(1, &m_colorTexture);
++        glBindTexture(GL_TEXTURE_2D, m_colorTexture);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_size.width(), m_size.height(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
++        glBindTexture(GL_TEXTURE_2D, previous);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colorTexture, 0);
++    } else {
++        glGenRenderbuffers(1, &m_colorBuffer);
++        glBindRenderbuffer(GL_RENDERBUFFER, m_colorBuffer);
++        if (image)
++            glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, image);
++        else
++            glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, m_size.width(), m_size.height());
++        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_colorBuffer);
++    }
+ 
+     if (m_surface->useSkia())
+         createSkiaSurfaceForFramebuffer(m_fbo);
+@@ -253,6 +271,11 @@
+ 
+ void AcceleratedSurface::RenderTargetShareableBuffer::sync(bool useExplicitSync)
+ {
++    if (m_colorTexture) {
++        glFlush();
++        return;
++    }
++
+     if (auto fence = createRenderingFence(useExplicitSync)) {
+         m_renderingFenceFD = fence->exportFD();
+         if (!m_renderingFenceFD)
+@@ -439,6 +462,12 @@
+ 
+ void AcceleratedSurface::RenderTargetSHMImage::didRenderFrame()
+ {
++    if (m_colorTexture && m_surface->useSkia()) {
++        GLContext::ScopedGLContextCurrent scopedCurrent(*PlatformDisplay::sharedDisplay().skiaGLContext());
++        if (sieos_card_frame(m_colorTexture, !m_surface->shouldPaintMirrored(), m_bitmap->mutableSpan().data()))
++            return;
++    }
++
+     if (m_surface->useSkia()) {
+         if (!m_skiaSurface)
+             return;
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.h
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.h
+@@ -247,6 +247,7 @@
+         unsigned m_fbo { 0 };
+         unsigned m_depthStencilBuffer { 0 };
+         unsigned m_colorBuffer { 0 };
++        unsigned m_colorTexture { 0 };
+         UnixFileDescriptor m_renderingFenceFD;
+         UnixFileDescriptor m_releaseFenceFD;
+     };

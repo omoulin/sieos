@@ -38,7 +38,13 @@ typedef struct {
     void (*damage)(gpointer data, int x, int y, int width, int height);
     void (*title)(gpointer data, const char *title);
     gpointer data;
+    gboolean (*card)(gpointer data, guint32 texture, int x, int y, int width, int height, gboolean top);   /* a view's
+                         picture is this texture of the 3D card (top: its first row the top one), lent to us; 0: never */
 } SieosHost;
+/* In the process that draws a page (webkit-07-card.patch): the picture in OpenGL texture `texture` goes to the
+ * window as it is, on the card. Writes its number at `to` (what WebKit passes on: its shared memory) -> 1; 0: not
+ * so here: read it back. */
+int sieos_card_frame(unsigned texture, int top, void *to);
 WPEToplevel *sieos_toplevel_new_hosted(WPEDisplay *display, guint max_views, const SieosHost *host);
 void sieos_toplevel_set_pixels(WPEToplevel *toplevel, guint32 *pixels, int width, int height);
 void sieos_toplevel_key(WPEToplevel *toplevel, int code);

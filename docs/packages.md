@@ -10,7 +10,7 @@ installed when wanted, removed exactly.
 
 | Package | What it installs | Package file (x86-64) | Installed |
 |---|---|---|---|
-| `web` | the browser: `/bin/web` (WPE WebKit), WebKit's process names linked to it, the DejaVu fonts and their configuration, the MIME types, the toolbar and start page, Web.app | 33.2 MiB | 88 MiB |
+| `web` | the browser: `/bin/web` (WPE WebKit), WebKit's process names linked to it, the DejaVu fonts and their configuration, the MIME types, the toolbar and start page, Web.app; Mesa is inside, for pages on the 3D card | 36.9 MiB | 106 MiB |
 | `python` | `/bin/python` (MicroPython), Python.app, the examples in `/src/python` | 184 KiB | 385 KiB |
 | `scriptures` | `/bin/scriptures`, its fonts (DejaVu Sans Mono and bold), Scriptures.app | 542 KiB | 941 KiB |
 | `doom` | `/bin/doom` ([doom.md](doom.md)), Freedoom's levels, Doom.app | 10.0 MiB | 28.0 MiB |

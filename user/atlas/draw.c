@@ -39,6 +39,7 @@
  */
 #include "mk.h"
 #include "draw.h"
+#include "mk/atlas.h"
 #include "fontsans.h"
 
 extern const uint8_t font[95][9];   /* font.c (tools/mkfont.py) */
@@ -327,17 +328,21 @@ void dl_client(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h,
 {
     box(&x0, &y0, &x1, &y1);
     prim_t *p = add(P_IMAGE, x0, y0, x1, y1, raw ? RAW : 0);
-    if (p) { p->cols = px; p->r = w; p->scale = (int)(((int64_t)w << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)h << 16) / (y1 - y0)); }
+    if (p) { p->cols = px; p->r = w; p->t = raw == 2; p->scale = (int)(((int64_t)w << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)h << 16) / (y1 - y0)); }
 }
 
-void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, int w, int h, const uint32_t *small)
+void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, const int *in, int bw, int bh, int top, const uint32_t *small)
 {
     box(&x0, &y0, &x1, &y1);
+    int w = x1 - x0, h = y1 - y0;
+    x1 = x0 + (int)((int64_t)(in[0] + in[2]) * w / bw); x0 += (int)((int64_t)in[0] * w / bw);
+    y1 = y0 + (int)((int64_t)(in[1] + in[3]) * h / bh); y0 += (int)((int64_t)in[1] * h / bh);
+    if (x1 <= x0 || y1 <= y0) return;
     prim_t *p = cardn < (int)(sizeof cardw / sizeof *cardw) ? add(P_IMAGE, x0, y0, x1, y1, 0) : 0;
     if (!p) return;
     p->c = HOLE_ALL; p->cols = small; p->r = CARD_S;
     p->scale = (int)(((int64_t)CARD_S << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)CARD_S << 16) / (y1 - y0));
-    cardw[cardn++] = (cardw_t){ res, pid, x0, y0, x1, y1, w, h };
+    cardw[cardn++] = (cardw_t){ res, pid, x0, y0, x1, y1, in[2], top ? -in[3] : in[3] };
 }
 
 void dl_pic(int x0, int y0, int x1, int y1, const uint8_t *px, const uint32_t *pal, int w, int h)
@@ -552,7 +557,7 @@ static void covers(int x0, int y0, int x1, int y1)
     ncv = 0;
     for (int i = np - 1; i >= 0 && ncv < MAXCV; i--) {
         const prim_t *p = &dl[i];
-        if (p->type != P_IMAGE && (p->type != P_RECT || p->c & (FROST | ALPHA_M))) continue;
+        if (p->type == P_IMAGE ? p->t : (p->type != P_RECT || p->c & (FROST | ALPHA_M))) continue;
         int k = (p->type == P_RECT ? p->r : 0) + 2 * GM, a = p->x0 + k, b = p->y0 + k, c = p->x1 - k, d = p->y1 - k;
         if (c <= a || d <= b || a >= x1 || c <= x0 || b >= y1 || d <= y0) continue;
         cv[ncv].i = i; cv[ncv].x0 = a; cv[ncv].y0 = b; cv[ncv].x1 = c; cv[ncv].y1 = d;
@@ -647,7 +652,8 @@ static void raster(const prim_t *p, int sy, int n, int lo, int hi)
             const uint32_t *s = p->cols + ((uint64_t)(y - p->y0) * p->c2 >> 16) * p->r;
             uint32_t *d = strip + (y - org) * PW;
             uint64_t u = (uint64_t)(a - p->x0) * p->scale;
-            if (p->scale == 65536) for (int x = a; x < b; x++, u += 65536) d[x] = (s[u >> 16] & 0xffffff) | mark;   /* (1:1, the usual case) */
+            if (p->t) { for (int x = a; x < b; x++, u += p->scale) if (s[u >> 16] != ATLAS_SEE) d[x] = (s[u >> 16] & 0xffffff) | mark; }   /* (the card's under it) */
+            else if (p->scale == 65536) for (int x = a; x < b; x++, u += 65536) d[x] = (s[u >> 16] & 0xffffff) | mark;   /* (1:1, the usual case) */
             else for (int x = a; x < b; x++, u += p->scale) d[x] = (s[u >> 16] & 0xffffff) | mark;
         }
         break;

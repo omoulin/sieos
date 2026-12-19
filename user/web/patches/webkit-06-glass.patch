@@ -1,0 +1,17 @@
+Glass (CSS backdrop-filter) in time: drawing one pane paints again all that is
+under it, the panes there with what is under them, and so on. None was left out
+for being elsewhere on the page, so each pane doubled the work: a page with
+thirty (www.sieos.org) never finished its first picture and took all memory.
+A pane of which nothing can be seen here is now skipped.
+
+--- a/Source/WebCore/platform/graphics/skia/SkiaCompositingLayer.cpp
++++ b/Source/WebCore/platform/graphics/skia/SkiaCompositingLayer.cpp
+@@ -1250,6 +1250,8 @@
+     SkAutoCanvasRestore autoRestore(&canvas, true);
+     const auto clipTransform = combinedTransform(context);
+     clipRect(canvas, m_backdrop.clipRect, clipTransform);
++    if (canvas.isClipEmpty())
++        return;
+ 
+     // Paint the backdrop root's subtree into a fresh surface (spec step 1),
+     // apply the backdrop filter (step 2), and composite via SrcOver so the
