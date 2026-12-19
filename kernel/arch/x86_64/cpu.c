@@ -196,7 +196,7 @@ __attribute__((cold, noreturn)) static void kernel_fault(cpu_t *c, regs_t *r, ui
     panic("exception %lu in the kernel at %lx (error %lx, address %lx)\n"
           "mk: CPU %d, thread %d (%s), cs %lx, rsp %lx, stack %lx\n"
           "mk: %lx %lx %lx %lx | %lx %lx %lx %lx %lx %lx %lx %lx\n", r->vec, r->rip, r->err, cr2,
-          c->id, t ? t->tid : 0, t ? t->proc->name : "idle", r->cs, r->rsp, t ? t->kstack : 0,
+          c->id, t ? t->tid : 0, t && t->proc ? t->proc->name : "idle", r->cs, r->rsp, t ? t->kstack : 0,
           s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9], s[10], s[11]);
 }
 

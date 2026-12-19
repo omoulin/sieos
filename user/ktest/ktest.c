@@ -633,6 +633,23 @@ static int test_vm(void)
     int v1 = f();
     sys_mprotect(code, 4096, PROT_READ | PROT_EXEC);
     fails += vm_check("generated code runs (read+write+execute, then read+execute)", v1 == 42 && f() == 42);
+#if defined(__x86_64__)
+    /* The direction flag set ("std": string instructions run downwards), as
+     * in a backwards memmove, while the kernel is entered by page faults and
+     * by the timer: its own copies and clears must still run upwards. (They
+     * did not: each page given cleared the one below it, whoever had it.) */
+    enum { NP = 4096 };
+    unsigned char *d = sys_mmap(0, NP * 4096UL, PROT_READ | PROT_WRITE);
+    for (int i = 0; i < NP; i++) asm volatile("std; movb $1, (%0); cld" : : "r"(d + i * 4096UL) : "memory", "cc");
+    long bad = 0;
+    for (int i = 0; i < NP; i++)
+        for (int k = 0; k < 4096; k++) bad += d[i * 4096UL + k] != !k;
+    asm volatile("std" : : : "cc");
+    for (volatile long i = 0; i < 300000000; i++) { }
+    asm volatile("cld" : : : "cc");
+    fails += vm_check("the kernel entered with the direction flag set", !bad);
+    sys_munmap(d, NP * 4096UL, 0);
+#endif
     /* faults that still end a process */
     const char *how[] = { "none", "ro" };
     for (int i = 0; i < 2; i++) {

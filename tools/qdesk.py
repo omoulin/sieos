@@ -75,7 +75,7 @@ class Desk:
         self.shots = shots
         os.makedirs(shots, exist_ok=True)
         copy = image + "." + tag
-        shutil.copyfile(image, copy)
+        subprocess.run(["cp", "--sparse=always", image, copy], check=True)
         sock = os.path.join(shots, "qmp.sock")
         if os.path.exists(sock):
             os.unlink(sock)

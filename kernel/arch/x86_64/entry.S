@@ -46,6 +46,7 @@ isr_\n:
 .endr
 
 isr_common:
+    cld                                 /* the program may have set it: our string instructions run upwards */
     testb $3, 24(%rsp)                  /* the interrupted cs: from user mode? */
     jz   1f
     swapgs

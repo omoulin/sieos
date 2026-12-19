@@ -51,6 +51,8 @@ void kprintf(const char *fmt, ...)
 
 void panic(const char *fmt, ...)   /* (no lock: it may be held; the message matters more) */
 {
+    static int one;
+    if (__atomic_exchange_n(&one, 1, __ATOMIC_ACQ_REL)) arch_halt_forever();   /* (another one's report, or a fault in this one's) */
     halt_others();                  /* stop the other CPUs first */
     arch_panic_screen();            /* the log on the screen again, even if a driver had it */
     va_list ap;
