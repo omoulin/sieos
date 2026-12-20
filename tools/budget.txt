@@ -22,7 +22,7 @@ fs            elf       88K    112K
 acct          elf       18K     21K
 acpid         elf       57K       -
 atlas         elf      344K    380K
-audiod        elf       33K     45K
+audiod        elf       33K     56K
 auth          elf       34K     39K
 bench         elf       15K     18K
 bt            elf       18K     21K

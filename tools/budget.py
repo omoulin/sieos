@@ -71,6 +71,8 @@ def main():
         elif measure == "tree":
             path = os.path.join(b, w[4] if len(w) > 4 else "rootfs")
             size = tree_bytes(path) if os.path.isdir(path) else None
+        elif measure == "img" and not only:
+            continue                              # (an image may hold packages: checked when made without, make PKGS= usb)
         elif measure in ("img", "file"):
             path = os.path.join(b, w[4])
             size = None if not os.path.isfile(path) else os.stat(path).st_blocks * 512 if measure == "img" else os.path.getsize(path)

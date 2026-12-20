@@ -171,8 +171,8 @@ tour, file by file, with the crash and on-demand mechanisms:
   json, re, hashlib...), also in the desktop's menu; an add-on package.
 - **Add-on packages** ([docs/packages.md](docs/packages.md)): the base
   system stays small (3.6 MiB of files); the browser, Python, Scriptures
-  and the assistant's model are packages: `make usb PKGS="web python"`, or
-  `pkg install` on SIEOS.
+  and the assistant's model are packages. `make images` makes every image
+  (PC, USB key, Raspberry Pi 4 and 5) with all of them; `pkg install` on SIEOS.
 - **git** ([docs/git.md](docs/git.md)): `/bin/git`, written for SIEOS in
   git's own formats (clone, commit, diff, log, branches, pull, push over
   git:// and HTTPS), and a Git window on the desktop.
@@ -223,7 +223,8 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make model` | copy the assistant's model to the disk (`MODEL=` another file of `models/`) |
 | `make newdisk` | a fresh disk (your files on it are lost) |
 | `make repo` | publish the add-on packages in `repo/`, the folder served as https://www.sieos.org/repo ([docs/packages.md](docs/packages.md)) |
-| `make pkg-web` / `pkg-python` / `pkg-scriptures` / `pkg-doom` / `pkg-gl` / `pkg-music` / `pkg-model` | an add-on package in `build/pkg` ([docs/packages.md](docs/packages.md)); `PKGS="web python"` installs them on `usb`, `sdcard`, `newdisk` |
+| `make pkg-web` / `pkg-python` / `pkg-scriptures` / `pkg-doom` / `pkg-gl` / `pkg-music` / `pkg-model` | an add-on package in `build/pkg` ([docs/packages.md](docs/packages.md)); `usb`, `sdcard` and `newdisk` install them all, `PKGS="web python"` only those |
+| `make images` | every image, with every package, checked to hold the same apps |
 | `make budget` | the size of each part against its limit ([docs/budgets.md](docs/budgets.md)); every build checks it |
 | `make clean` / `distclean` | remove the build (keeping your disk) / everything |
 | `make test` | first start, logins, permissions, files, disk check, second boot, crash recovery |

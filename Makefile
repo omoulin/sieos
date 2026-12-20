@@ -13,6 +13,7 @@
 #   make STACKCHECK=1  a kernel that measures its stacks' deepest use (shown at power off)
 #   make ARCH=arm64 DIAG_TEST=n   a kernel that faults on purpose after boot step n (tests the Pi's boot-step screen)
 #   make budget     the size of each part against its limit (tools/budget.txt, docs/budgets.md)
+#   make images     every image (PC disk, USB key, Pi 4, Pi 5, arm64 disk), all with the same apps
 #   make clean
 #
 # Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
@@ -62,8 +63,10 @@ BINS    := $(filter-out $(KARCH_NOBINS),$(BINS))
 # ---- add-on packages (docs/packages.md; their rules: the end of this file):
 # what is not in the base system. PKGS: those a new disk, key or card gets
 # installed (make PKGS="web python" usb); WEB=1, USBMODEL=1, SDMODEL=1 still
-# mean PKGS=web, PKGS=model.
-PKGS    ?=
+# mean PKGS=web, PKGS=model. Every image has the same: APPS, all of them (songs:
+# one's own, in songs/, not in git), unless PKGS says otherwise (PKGS=: the base system).
+APPS    := web gl music doom python scriptures model $(if $(wildcard songs/songs.m3u),songs)
+PKGS    ?= $(if $(filter usb sdcard newdisk pkg-disk,$(MAKECMDGOALS)),$(APPS))
 PKGS    := $(strip $(PKGS) $(if $(WEB),web) $(if $(USBMODEL)$(SDMODEL),model))
 PKGDIR  := $(B)/pkg
 PKGFILES = $(foreach p,$(PKGS),$(PKGDIR)/$(p).pkg)
@@ -210,7 +213,7 @@ $(B)/atlas.elf: $(ATLAS:%=$(B)/user/atlas/%.o) $(UCORE:%=$(B)/user/lib/%.o) $(UL
 	$(TLD) -T user/user.ld -z max-page-size=4096 -o $@ $(UCORE:%=$(B)/user/lib/%.o) $(ATLAS:%=$(B)/user/atlas/%.o) $(ULIB)
 $(B)/user/atlas/igfx.o: user/lib/eld.h
 $(B)/user/atlas/draw.o $(B)/user/atlas/fontsans.o $(B)/user/atlas/sans.o: user/atlas/fontsans.h
-$(B)/user/audiod.o: user/audiod/codec.c user/lib/eld.h
+$(B)/user/audiod.o: user/audiod/codec.c user/audiod/pi.c user/lib/eld.h user/lib/mbox.h
 $(B)/user/atlas/%.o: user/atlas/%.c user/atlas/draw.h user/atlas/atlas.h user/lib/mk.h include/mk/*.h $(TOOLDEP)
 	@mkdir -p $(@D)
 	$(TCC) $(UCFLAGS) -c $< -o $@
@@ -342,7 +345,7 @@ model: $(B)/disk.img
 	        $(B)/host/siefs $(B)/disk.img put models/$(MODEL) /models/$(MODEL); fi; fi
 newdisk:
 	rm -f $(B)/disk.img
-	$(MAKE) $(B)/disk.img
+	$(MAKE) PKGS="$(PKGS)" $(B)/disk.img
 
 # ---- running. QEMU loads the kernel and the programs itself (multiboot):
 # each -initrd entry is a program file; the first is init, the supervisor, which
@@ -542,10 +545,10 @@ distclean:
 # the Pi 5's device tree) are fetched once too, into .hosttools/rpi/boot/, at a
 # pinned commit of the firmware repository; FIRMWARE=dir takes them from dir.
 PI      ?= 4
-# SDDISK: the SieFS partition's size on the card image: small (256 MiB; 640 MiB
-# with the model package), SIEOS extends it to the card's end on the first start;
+# SDDISK: the SieFS partition's size on the card image: small (1 GiB with
+# the packages, 256 MiB without), SIEOS extends it to the card's end on the first start;
 # SDDISK=7G makes a full-size image as before.
-SDDISK  ?= $(if $(filter model,$(PKGS)),640M,256M)
+SDDISK  ?= $(if $(filter model web,$(PKGS)),1G,256M)
 PIMODEL ?= smollm2-360m-instruct-q8_0.gguf
 .hosttools/rpi/%.dtb:
 	mkdir -p $(@D) && curl -sfL -o $@ https://raw.githubusercontent.com/raspberrypi/firmware/master/boot/$*.dtb
@@ -825,6 +828,14 @@ $(B)/host/hdmi-test: tests/hdmi/test.c tests/hdmi/edid.h user/audiod/codec.c use
 hdmi-test: $(B)/host/hdmi-test
 	$(B)/host/hdmi-test tests/hdmi
 .PHONY: hdmi-test
+# ---- the Raspberry Pis' sound (audiod's pi.c) on the host: QEMU has none of
+# it, so the whole audiod against a played Pi, on the boards' device trees (tests/pisound)
+$(B)/host/pisound-test: tests/pisound/test.c tests/pisound/mk.h tests/pisound/pci.h user/audiod/audiod.c user/audiod/pi.c user/audiod/codec.c user/lib/eld.h lib/fdt.c
+	@mkdir -p $(@D)
+	gcc $(HOSTCFLAGS) -Itests/pisound -Iuser/lib -o $@ tests/pisound/test.c lib/fdt.c -lm
+pisound-test: $(B)/host/pisound-test .hosttools/rpi/boot/bcm2711-rpi-4-b.dtb .hosttools/rpi/boot/bcm2712-rpi-5-b.dtb
+	$(B)/host/pisound-test .hosttools/rpi/boot/bcm2711-rpi-4-b.dtb .hosttools/rpi/boot/bcm2712-rpi-5-b.dtb
+.PHONY: pisound-test
 # ---- the Intel display's monitor hot-plug (igfx.c's screen_plug) on the host:
 # QEMU has no Intel GPU, so a fake display engine and monitors (tests/igfx)
 $(B)/host/igfx-test: tests/igfx/test.c tests/igfx/mk.h tests/hdmi/edid.h user/atlas/igfx.c user/lib/eld.h
@@ -1053,7 +1064,19 @@ pkg-%: $(PKGDIR)/%.pkg
 # pkg-disk: the packages PKGS onto $(B)/disk.img (make first; never while QEMU runs on it)
 pkg-disk: $(B)/disk.img $(PKGFILES)
 	$(PKG) install $(B)/host/siefs $(B)/disk.img $(PKGFILES)
-.PHONY: pkg-disk
+# images: every image, all with the same packages (APPS): the PC's and QEMU's
+# arm64 disks (updated, files on them kept), the USB key, the Pi 4's and the
+# Pi 5's cards; then tools/imgcheck.py compares what is in them.
+images:
+	$(MAKE) ARCH=x86_64 usb
+	$(MAKE) ARCH=x86_64 pkg-disk
+	$(MAKE) ARCH=arm64 PI=4 sdcard
+	$(MAKE) ARCH=arm64 PI=5 sdcard
+	$(MAKE) ARCH=arm64 pkg-disk
+	$(MAKE) images-check
+images-check:
+	python3 tools/imgcheck.py build/host/siefs $(APPS) -- build/disk.img build/sieos-usb.img build-arm64/disk.img build-arm64/sieos-pi4.img build-arm64/sieos-pi5.img
+.PHONY: pkg-disk images images-check
 
 # repo: the packages published in repo/ARCH with their index, both architectures:
 # the folder to put on the web server as https://www.sieos.org/repo, where

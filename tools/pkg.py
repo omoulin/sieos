@@ -107,6 +107,11 @@ def extract(f, nbytes, out):
     return h.hexdigest()
 
 
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
 def install(tool, image, path):
     def siefs(*a, check=True):
         return subprocess.run([tool, image, *a], check=check, stdout=subprocess.DEVNULL,
@@ -126,7 +131,10 @@ def install(tool, image, path):
                 with open(t, "wb") as o:
                     if extract(f, nbytes, o) != sha:
                         sys.exit(f"pkg: {path}: {dst}: bad SHA-256")
-                siefs("put", t, dst); siefs("chmod", mode, dst); record.append(ln)
+                have = os.path.join(tmp, "have")     # (a model already there: not written again)
+                if not (nbytes > 64 << 20 and siefs("get", dst, have, check=False) and sha256(have) == sha):
+                    siefs("put", t, dst)
+                siefs("chmod", mode, dst); record.append(ln)
             elif w[0] == "link":
                 siefs("rm", w[2], check=False); siefs("symlink", w[1], w[2]); record.append(ln)
             else:

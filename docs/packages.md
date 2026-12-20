@@ -15,6 +15,7 @@ installed when wanted, removed exactly.
 | `scriptures` | `/bin/scriptures`, its fonts (DejaVu Sans Mono and bold), Scriptures.app | 542 KiB | 941 KiB |
 | `doom` | `/bin/doom` ([doom.md](doom.md)), Freedoom's levels, Doom.app | 10.0 MiB | 28.0 MiB |
 | `music` | `/bin/music` ([music.md](music.md)): the player, its decoders, Music.app, a few radios | 0.8 MiB | 1.8 MiB |
+| `songs` | one's own songs, from `songs/` in the source (not in git, not published): what the player shows first ([music.md](music.md)) | theirs | theirs |
 | `gl` | `/bin/gldemo`: OpenGL (Mesa) in a window ([gl.md](gl.md)), its app; `/bin/vgpu`, the driver of QEMU's 3D card | 3.9 MiB | 17.6 MiB |
 | `model` | the assistant's model in `/models` (the PC's SmolLM2-1.7B; on arm64 the Pis' SmolLM2-360M) | 1 GB (386 MB) | the same |
 
@@ -100,9 +101,18 @@ from a file, or put on the disk by `make` (below).
 ```sh
 make repo                          # publish them (above)
 make pkg-python                    # build/pkg/python.pkg (also pkg-web, pkg-scriptures, pkg-model)
-make usb PKGS="web python"         # a USB key with those packages installed (also sdcard, newdisk)
+make images                        # every image, with every package: the PC's disk and USB key, the Pi 4's and
+                                   # Pi 5's cards, the arm64 disk; then checks that they all hold the same
+make usb                           # one image, every package on it too (also sdcard, newdisk, pkg-disk)
+make usb PKGS="web python"         # only those packages; PKGS= : the base system alone
 make PKGS=web pkg-disk             # onto the existing build/disk.img (never while QEMU runs on it)
 ```
+
+Every image has the same apps: `APPS` in the Makefile is the one list, and
+`make images-check` (`tools/imgcheck.py`) fails if an image lacks a package,
+a program, a menu entry, a song or a font that another has, or has another
+version of it, or a program other than the last one built. Only what a PC alone can use is left out on arm64: `acpid`,
+`i2chid`, `ipts` and the UEFI installer.
 
 `make all` builds the `python` and `scriptures` packages (they are small);
 `web` needs WebKit built first (`make webkit`, [webkit-plan.md](webkit-plan.md)),

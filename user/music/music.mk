@@ -28,6 +28,13 @@ $(PKGDIR)/music.pkg: $(MB)/music user/music/music.app user/music/radios.m3u tool
 	@mkdir -p $(@D)
 	$(PKG) build $@ music $(PKGVER) --summary "The music player: MP3, M4A, FLAC, Ogg, Opus, radios" --dir /lib/music --file $(MB)/music /bin/music 755 \
 	    --file user/music/radios.m3u /lib/music/radios.m3u 644 --file $(FF)/COPYING.LGPLv2.1 /lib/music/COPYING.ffmpeg 644 --file user/music/music.app /etc/apps/music.app 644
+# songs: those of songs/ (one's own, not in git nor in the repository), and
+# songs.m3u, their names and order: what the player has when its list is empty
+SONGS := $(wildcard songs/*.mp3 songs/*.m4a songs/*.flac songs/*.ogg songs/*.opus)
+$(PKGDIR)/songs.pkg: songs/songs.m3u $(SONGS) tools/pkg.py
+	@mkdir -p $(@D)
+	$(PKG) build $@ songs $(PKGVER) --summary "Songs for the music player" --dir /lib/music --dir /lib/music/songs \
+	    $(foreach f,songs/songs.m3u $(SONGS),--file $(f) /lib/music/songs/$(notdir $(f)) 644)
 # music-test: tools/musictest.py (the songs made here by ffmpeg; screenshots in $(B)/screens-music)
 music-test: all $(PKGDIR)/music.pkg
 	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null

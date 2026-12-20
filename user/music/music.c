@@ -403,7 +403,7 @@ static void draw_display(int moving)
     else if (st.state == E_OPENING) snprintf(title, sizeof title, "%s", cur >= 0 && cur < npl && is_url(pl[cur].path) ? "connecting..." : "");
     else {
         char n[280];
-        ascii(n, sizeof n, st.title);
+        ascii(n, sizeof n, cur >= 0 && cur < npl && !is_url(pl[cur].path) ? pl[cur].title : st.title);   /* (a list's name for it) */
         snprintf(title, sizeof title, "%d. %s", cur + 1, n);
     }
     double tw = p_textw(&p, 20, title), room = b - a - 24;
@@ -639,6 +639,8 @@ static void file_chosen(ui_widget *w, void *d)
     added(from, st.state == E_STOPPED);
 }
 static void add_file(ui_widget *w, void *d) { (void)w; ui_file_dialog(app, 0, dir_last[0] ? dir_last : home, 0, file_chosen, d); }
+#define SONGS "/lib/music/songs/songs.m3u"           /* the songs that came with the system (the package songs) */
+static void add_songs(ui_widget *w, void *d) { int from = npl; (void)w; (void)d; add_any(SONGS, 0); if (npl > from) added(from, st.state == E_STOPPED); }
 static void add_music(ui_widget *w, void *d)
 {
     char p[600];
@@ -922,8 +924,9 @@ int main(int argc, char **argv)
     srand((unsigned)time(0));
     load_settings();
     int was = cur;
-    if (!access(kept("playlist.m3u"), R_OK)) add_any(kept("playlist.m3u"), 0);
-    else { char p[600]; snprintf(p, sizeof p, "%s/Music", home); add_any(p, 0); }
+    add_any(kept("playlist.m3u"), 0);
+    if (!npl) { char p[600]; snprintf(p, sizeof p, "%s/Music", home); add_any(p, 0); }
+    if (!npl) add_any(SONGS, 0);
     cur = was >= 0 && was < npl ? was : npl ? 0 : -1;
     int from = npl;
     for (int i = 1; i < argc; i++) add_any(argv[i], 0);
@@ -945,6 +948,7 @@ int main(int argc, char **argv)
     ui_item(menu_add, "A song or a playlist...", 0, add_file, 0);
     ui_item(menu_add, "All the songs of a song's folder...", 0, add_file, (void *)1);
     ui_item(menu_add, "All of my Music folder", 0, add_music, 0);
+    if (!access(SONGS, R_OK)) ui_item(menu_add, "The songs that came with SIEOS", 0, add_songs, 0);
     menu_radio = ui_menu(app, 0, "Radio");
     ui_item(menu_radio, "An address...", 0, ask_address, 0);
     ui_separator(menu_radio);

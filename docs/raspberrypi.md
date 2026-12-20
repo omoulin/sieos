@@ -22,6 +22,7 @@ real board yet).
 | Ethernet | Pi 4: GENET (`user/vnet/genet.c`); Pi 5: RP1's GEM over PCIe (`user/vnet/gem.c`, polled); DHCP again when a cable is plugged in | **written, untested on hardware** (QEMU has neither): checks 16-23 below |
 | Wi-Fi | the CYW43455 on SDIO (`user/wifi`, both boards): open and WPA2-PSK, a second network interface; Settings > Network, or `/bin/wifi` | **written, untested on hardware** (QEMU has no SDIO card or chip): checks 33-40 below |
 | GPIO | the 40-pin header's pins through `/bin/gpiod` ([gpio.md](gpio.md)): Pi 4: the BCM2711 GPIO block; Pi 5: RP1's GPIO over PCIe (bank 0: `IO_BANK0`, `SYS_RIO0`, `PADS_BANK0`) | simulated pins tested (`make gpio-test`); both boards: **untested on hardware**: `gpio selftest`, checks 30-32 |
+| Sound | HDMI (both boards, either port) and the Pi 4's headphone jack: `user/audiod/pi.c` ([audio.md](audio.md#raspberry-pi)) | simulated board: tested (`make pisound-test`); **untested on hardware**: checks 41-44 |
 | Assistant | the local model with NEON kernels; `sdot` on the Pi 5 (the kernel reports it), plain NEON on the Pi 4 | emulated: tested; estimates in [llm.md](llm.md) |
 | Power off, restart | Pi 4: the power manager's watchdog (halt partition); Pi 5: PSCI | Pi 4: tested |
 | Tests | `make ARCH=arm64 pi4-test`: first start, logins, permissions, files, second boot, crash recovery | pass |
@@ -72,10 +73,10 @@ commit), into `.hosttools/rpi/boot/`:
 `FIRMWARE=dir` takes them from a folder of your own instead (with
 `overlays/` as a sub-folder).
 
-The image is small, 513 MiB (it was 2.3 GB): the SieFS partition holds
-256 MiB (640 MiB with `PKGS=model`), and SIEOS extends it to the card's end
+The image is 1.25 GiB with every add-on package on it, 513 MiB with none
+(`PKGS=`): the SieFS partition holds 1 GiB or 256 MiB, and SIEOS extends it to the card's end
 on the first start (the MBR's last entry, then the file system: `fs: grew
-the root partition from 256 MiB to ... MiB`, once; [usb.md](usb.md#small-image-grown-on-the-first-start)
+the root partition from 1024 MiB to ... MiB`, once; [usb.md](usb.md#small-image-grown-on-the-first-start)
 has the details, `make ARCH=arm64 grow-test` tests it on QEMU's raspi4b).
 `SDDISK=7G` makes a full-size partition instead, as before (the image is
 sparse). The image holds two partitions (an MBR):
@@ -98,9 +99,9 @@ RPi-Distro `firmware-nonfree` repository at a pinned commit
 If the fetch failed (no network at build time), Ethernet still works but
 Wi-Fi reports the firmware missing; re-run `make sdcard` with a network.
 
-The assistant's model is not on the card by default: add `PKGS=model` to
-install its add-on package ([packages.md](packages.md)), `models/$(PIMODEL)`
-in `/models`, on the card's SieFS partition.
+The card has every add-on package, as every image
+([packages.md](packages.md)), the assistant's model too: `models/$(PIMODEL)`,
+in `/models` on the card's SieFS partition.
 A Pi's card carries **SmolLM2-360M** (8-bit, 386 MB), not the PC's 1.7B
 model (1 GB): the Pi 4 reads memory at 4-5 GB/s, so the 1.7B model would
 write 2-4 tokens a second, the 360M one 6-9 (the 135M one is faster but
@@ -476,6 +477,23 @@ free pins high and low. Then, logged in on the serial console:
     function (Pi 5: its `CTRL` register's function is not `0x1f`); the
     console stopping during the check (Pi 5): a read through PCIe did not
     come back.
+
+Sound ([audio.md](audio.md#raspberry-pi)), with a monitor or TV that has
+speakers on HDMI, and, on the Pi 4, headphones in the jack:
+
+41. `vol`: the console says `audiod: HDMI port 0: (the monitor's name)` and
+    `audiod: Raspberry Pi 4, DMA channel 12: the headphone jack, 1 monitors
+    with sound` (Pi 5: no jack, a channel from 6 to 11). No port listed with
+    the picture on it: the firmware lit it as DVI, or its EDID says no sound.
+42. Music, its first song: heard on the monitor, at the right speed, without
+    clicks; `vol 30` quieter at once; stopped and played again: still heard.
+    Silence with the song's time moving: the words do not reach the port, or
+    it does not send them (the infoframe, N); clicks at a steady pace: the
+    S/PDIF blocks; `the sound's DMA does not run`: the channel or the request.
+43. Pi 4: `vol out 0`: the same in the headphones, left and right the right
+    way round (a song that moves from side to side).
+44. Pi 4 with two monitors, and Pi 5: `vol out` lists each, `vol out 2` plays
+    on the second port.
 
 ## How the device memory is handled (DMA and caches)
 

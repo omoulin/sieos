@@ -28,9 +28,9 @@ started from this key.
 ## Make the image
 
 ```sh
-make usb                      # build/sieos-usb.img: 322 MiB, any key of 512 MB or more (it grows to fill the key)
+make usb                      # build/sieos-usb.img, with every add-on package: any key of 4 GB or more (it grows to fill the key)
 make usb USBDISK=7G           # a full-size image instead, as before (at most your key's size: "8 GB" is 7.5 GiB)
-make usb PKGS="web model"     # with add-on packages: the browser, the assistant's model (docs/packages.md)
+make usb PKGS=                # the base system alone: 322 MiB, any key of 512 MB or more (docs/packages.md)
 make usb USBSCREEN=2560x1600  # the screen size the loader asks for first
 make run-usb                  # try it in QEMU first (UEFI firmware, the image as a USB stick)
 make usb-test                 # the automatic test (below)

@@ -2,7 +2,8 @@
  * audiod.c - The audio server, port "audio" (the protocol: mk/proto.h;
  * docs/audio.md): Intel High Definition Audio controllers (QEMU's
  * intel-hda and ich9-intel-hda, PC chipsets up to Raptor Lake; an NVIDIA
- * GPU's HDMI one) and their codecs (codec.c). One output and one input
+ * GPU's HDMI one) and their codecs (codec.c), or a Raspberry Pi's HDMI
+ * ports and headphone jack (pi.c). One output and one input
  * stream, 48 kHz, 16-bit, stereo; the output to the speakers (analog), to
  * an HDMI / DisplayPort monitor with sound (AUDIO_OUT), on its controller,
  * or to Bluetooth headphones: then each write goes on to btd (its port
@@ -76,6 +77,21 @@ typedef struct { long pid, tok; uint64_t at, used; int gain, paused, key; } app_
 static app_t app[NAPP], *last;                   /* last: the last that started playing: media keys are for it */
 static uint64_t base, end;                       /* the place of out.hp; where the last sound ends */
 static uint64_t stage[4096];                     /* a write lands here, then is mixed */
+#if defined(__aarch64__) || defined(PI_HOST)     /* (PI_HOST: tests/pisound) */
+#define HAS_PI 1
+#include "pi.c"
+#define PI pi.on
+#define SCAN(log) (PI ? pi_scan(log) : hdmi_scan(log))
+#define ANALOG (ach || pi.pwm)
+#else                                            /* (no Pi: nothing of it left) */
+#define PI 0
+#define SCAN(log) hdmi_scan(log)
+#define ANALOG ach
+#define pi_start() 0
+#define pi_where() 0
+#define pi_stop() (void)0
+#define pi_put(at, n) (void)0
+#endif
 
 static app_t *app_of(long pid)                   /* its slot, or the one not used for the longest */
 {
@@ -114,7 +130,7 @@ static void volume(int v)                        /* (as AUDIO_VOL's w[1]) */
 {
     vol = v < 0 ? 0 : v & (AUDIO_MUTE | 0xFF);
     if ((vol & 0xFF) > 100) vol = (vol & AUDIO_MUTE) | 100;
-    set_vol();
+    if (!PI) set_vol(); else if (out.run) pi_put(base, RING);   /* (the Pi's: in the words; what is queued too) */
     msg_t f = { .w = { AUDIO_VOL, (uint64_t)vol } };   /* (headphones with absolute volume) */
     if (bt) bt_call(&f);
 }
@@ -146,9 +162,8 @@ static uint32_t verb(int nid, uint32_t v)
 
 static void stop(stream_t *s)
 {
-    h = s->c;
-    w8(s->sd, 0);
-    until(s->sd, 2, 0);
+    if (PI) pi_stop();
+    else { h = s->c; w8(s->sd, 0); until(s->sd, 2, 0); }
     s->run = s->drain = s->hp = s->pos = s->n = 0;
     if (s == &out) { base = end = 0; for (app_t *a = app; a < app + NAPP; a++) a->at = 0; }
 }
@@ -165,10 +180,11 @@ static void start(stream_t *s)
     w8(r, 6);                                    /* run, interrupt at each period's end */
     s->run = 1;
 }
+static uint32_t where(stream_t *s) { return (PI ? pi_where() : r32(s->sd + SD_LPIB)) % RING; }   /* (h: its controller) */
 /* Whole periods the controller finished since last time. */
 static uint32_t advance(stream_t *s)
 {
-    uint32_t at = r32(s->sd + SD_LPIB) % RING / PER * PER, d = (at + RING - s->hp) % RING;
+    uint32_t at = where(s) / PER * PER, d = (at + RING - s->hp) % RING;
     s->hp = at;
     return d;
 }
@@ -184,31 +200,41 @@ static void reply_read(void)
 /* Output k (0: analog, else sink k, nsink + 1: Bluetooth): the output stream moves to its controller. */
 static void output(int k)
 {
-    if ((!k && !ach) || k > nsink + 1) return;
+    if ((!k && !ANALOG) || k > nsink + 1) return;
     if (out.run) stop(&out);
     wake();
     if ((bt = k > nsink)) return;
     memset(out.ring, 0, RING);                   /* (what was queued: dropped) */
+    if (PI) { if ((sel = k)) cur = sink[k - 1]; out.c = hc; return; }   /* (hc: there is an output) */
     route_out(k);
     out.c = k ? cur.c : ach;
     out.sd = SD0 + 0x20 * out.c->iss; out.bit = 1u << out.c->iss;
 }
 
+static void played(void)                         /* the output stream is a period or more further */
+{
+    uint32_t from = out.hp, d = advance(&out), a = RING - from < d ? RING - from : d;
+    memset(out.ring + from, 0, a);               /* played: silence from now on */
+    memset(out.ring, 0, d - a);
+    if (PI) pi_put(base + RING, d);
+    base += d;
+    if (base >= end) {
+        if (out.drain) stop(&out);
+        else { out.drain = 1; end = base + PER; }   /* all played: one more period of silence (the codec's buffer) */
+    }
+    wake();                                      /* (there is room) */
+}
+
 static void interrupt(void)
 {
+#ifdef HAS_PI
+    if (PI) { if (pi_interrupt() && out.run) played(); irq_ack(pi.irq & ~IRQ_LEVEL); return; }
+#endif
     for (h = hc; h < hc + nh; h++) {
         uint32_t s = r32(INTSTS);
         if (out.c == h && s & out.bit) {
             w8(out.sd + SD_STS, 0x1C);
-            uint32_t from = out.hp, d = advance(&out), a = RING - from < d ? RING - from : d;
-            memset(out.ring + from, 0, a);       /* played: silence from now on */
-            memset(out.ring, 0, d - a);
-            base += d;
-            if (base >= end) {
-                if (out.drain) stop(&out);
-                else { out.drain = 1; end = base + PER; }   /* all played: one more period of silence (the codec's buffer) */
-            }
-            wake();                              /* (there is room) */
+            played();
         }
         if (in.c == h && s & in.bit) {
             w8(in.sd + SD_STS, 0x1C);
@@ -220,7 +246,7 @@ static void interrupt(void)
     }
 }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(PI_HOST)
 /* An NVIDIA GPU's HDA function (its HDMI / DP sound), enabled if the
  * firmware hid it: bit 25 of its function 0's register 0x488, in the
  * extended configuration space (Intel's PCIEXBAR; Linux: quirk_nvidia_hda). */
@@ -326,8 +352,17 @@ static int setup(void)
     uint64_t rpa;
     uint8_t *rings = dma_alloc(2 * RING, &rpa);
     if ((long)rings < 0) return -1;
-#if defined(__x86_64__)
+    in.ring = rings; out.ring = rings + RING;
+#if defined(__x86_64__) && !defined(PI_HOST)
     nvidia();
+#endif
+#ifdef HAS_PI
+    if (!pi_setup()) {                           /* a Pi: a monitor with sound first, else the jack */
+        if (!nsink && !pi.pwm && port_find("bt") <= 0) return -1;
+        msg_t q = { .w = { AUDIO_OUT } };
+        output(bt_call(&q) >= 0 ? nsink + 1 : nsink ? 1 : 0);
+        return 0;
+    }
 #endif
     for (int i = 0; nh < 2 && !pci_scan(&p, 8, 0x040300 << 8, 0xFFFF0000, i); i++) controller(&p, rpa);   /* HDA */
     for (int i = 0; nh < 2 && !pci_scan(&p, 8, 0x040100 << 8, 0xFFFF0000, i); i++)
@@ -335,8 +370,8 @@ static int setup(void)
     hdmi_scan(1);
     if (!ach && !nsink) printf("audiod: no codec with a speaker, headphone, line out or monitor%s\n", port_find("bt") > 0 ? ": Bluetooth only" : "");
     if (!ach && !nsink && port_find("bt") <= 0) return -1;
-    in.ring = rings; in.tag = TAG_IN; in.c = ach ? ach : hc; in.sd = SD0; in.bit = 1;
-    out.ring = rings + RING; out.tag = TAG_OUT;
+    in.tag = TAG_IN; in.c = ach ? ach : hc; in.sd = SD0; in.bit = 1;
+    out.tag = TAG_OUT;
     msg_t q = { .w = { AUDIO_OUT } };
     output(bt_call(&q) >= 0 ? nsink + 1 : !ach);  /* headphones, else analog, else the first monitor */
     return 0;
@@ -348,6 +383,9 @@ int main(int argc, char **argv)
     if (setup()) { printf("audiod: no sound card\n"); return 2; }
     long port = port_create("audio"), from = 0, r = 0, r1 = 0, r2 = 0;
     for (int i = 0; i < nh; i++) if (irq_bind(hc[i].irq, port)) return 2;
+#ifdef HAS_PI
+    if (PI && irq_bind(pi.irq, port)) return 2;
+#endif
     for (int answer = 0;; ) {
         msg_t m = { .w = { r, r1, r2 }, .rbuf = stage, .rlen = sizeof stage };
         from = answer ? ipc_reply_recv(from, port, &m) : ipc_recv(port, &m);
@@ -365,27 +403,30 @@ int main(int argc, char **argv)
             if (a->paused) { a->tok = from; continue; }   /* (held until play) */
             if (bt) {                                /* on to btd */
                 msg_t f = { .w = { AUDIO_WRITE, (uint64_t)vol }, .sbuf = stage, .slen = n };
-                if ((r = bt_call(&f)) < 0) { output(!ach); r = 0; }   /* gone: back to the speakers (sent again) */
+                if ((r = bt_call(&f)) < 0 && (ANALOG || nsink)) { output(!ANALOG); r = 0; }   /* gone: back to the speakers (sent again), if any */
                 break;
             }
             if (!out.c) { r = -ENOENT; break; }
             if (out.run) {                           /* late (what it goes on from has played): a little ahead */
                 h = out.c;
-                uint64_t now = base + (r32(out.sd + SD_LPIB) % RING + RING - out.hp) % RING;
+                uint64_t now = base + (where(&out) + RING - out.hp) % RING;
                 if (a->at < now + 256) a->at = (now + AHEAD) & ~3ull;
             } else if (!a->at) a->at = AHEAD;        /* (time for the next write to come) */
             uint64_t room = base + RING - a->at;
             if (n > room) n = (uint32_t)room;
             if (!n) { if (!m.rlen) { r = 0; break; } a->tok = from; continue; }   /* full: the answer waits for room */
             mix(a->at, n, a->gain);
+            if (PI && out.run) pi_put(a->at, n);
             a->at += n;
             if (a->at > end) end = a->at;
             out.drain = 0;
             if (!out.run) {                          /* (to a monitor: still there? else the speakers) */
-                if (sel && hdmi_scan(0)) { output(!ach); r = 0; break; }
-                jack(); start(&out);
+                if (sel && SCAN(0)) { output(!ANALOG); r = 0; break; }
+                if (!PI) { jack(); start(&out); }
+                else if (pi_start()) { printf("audiod: the sound's DMA does not run\n"); stop(&out); r = -EIO; break; }
+                else out.run = 1;
             }
-            r2 = (long)(a->at - base - (r32(out.sd + SD_LPIB) % RING + RING - out.hp) % RING);
+            r2 = (long)(a->at - base - (where(&out) + RING - out.hp) % RING);
             r = n;
             break;
         }
@@ -416,14 +457,14 @@ int main(int argc, char **argv)
         case AUDIO_OUT: {                        /* (scanned again: a monitor or headphones gone send the sound back to analog) */
             char names[9 + 4 * 17 + 33] = "Speakers\n", *e = names + 9;
             int k = m.w[1] & AUDIO_ASK ? -1 : (int)m.w[1];
-            if (hdmi_scan(0) && !bt) output(!ach);
+            if (SCAN(0) && !bt) output(!ANALOG);
             for (int i = 0; i < nsink; i++) { size_t l = strlen(sink[i].name); memcpy(e, sink[i].name, l); e += l; *e++ = '\n'; }
             msg_t q = { .w = { AUDIO_OUT }, .rbuf = e, .rlen = 32 };
             int hb = bt_call(&q) >= 0;               /* Bluetooth headphones, last */
             if (hb) { e += q.rlen; *e++ = '\n'; }
-            if (bt && !hb) output(!ach);
+            if (bt && !hb) output(!ANALOG);
             if (k == AUDIO_BT) k = hb ? nsink + 1 : 99;
-            if (k > nsink + hb || (!k && !ach)) { r = -EINVAL; break; }
+            if (k > nsink + hb || (!k && !ANALOG)) { r = -EINVAL; break; }
             if (k >= 0 && k != (bt ? nsink + 1 : sel)) output(k);
             msg_t a = { .w = { (uint64_t)(bt ? nsink + 1 : sel), (uint64_t)(nsink + 1 + hb) }, .sbuf = names, .slen = (uint64_t)(e - names) };
             ipc_reply(from, &a);

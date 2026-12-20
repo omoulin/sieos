@@ -17,7 +17,7 @@ checked 2026-10-10: every test suite below passes, zero build warnings.
 | Network, TLS | yes: virtio (legacy, 1.0), e1000, e1000e; RTL8168h written, untested on the laptop | yes: virtio (MMIO, PCIe) | no driver yet | no driver yet |
 | SSH client and server | yes | yes | needs the network | needs the network |
 | Bluetooth (keyboards, mice, headphones, file transfer) | AX210, AX201 over USB: written, untested (`run-bt`); stack: `bt-test` | no controller | CYW43455 on the mini UART: untested | CYW43455 on the BCM2712 UART: untested |
-| Sound (Intel HDA) | yes: intel-hda, ich9-intel-hda | no driver (no HDA there) | no | no |
+| Sound | yes: intel-hda, ich9-intel-hda | yes: the same, on QEMU (`audio-test`, `music-test`) | HDMI and the headphone jack: written, untested on a board (`pisound-test`) | HDMI: the same |
 | Assistant, local model | AVX2/VNNI | NEON (+ `sdot` if present) | NEON | NEON + `sdot` |
 | Assistant, remote (OpenAI-compatible) | yes | yes | needs the network | needs the network |
 | Built by sicc | yes (`cc-sieos`) | always | always | always |

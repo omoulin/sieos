@@ -6,7 +6,8 @@ Playing and recording on Intel High Definition Audio: QEMU's `intel-hda`
 and `ich9-intel-hda` with their codecs, and PC chipsets up to Raptor Lake
 (the target laptop's controller, PCI 00:1f.3; the Surface Pro 7's,
 8086:34c8, in HDA mode: [surface-pro-7.md](surface-pro-7.md#sound)) with a
-Realtek-style codec.
+Realtek-style codec. On a Raspberry Pi, playing only: HDMI (Pi 4 and 5) and
+the Pi 4's headphone jack ([below](#raspberry-pi)).
 One output and one input stream, 48 kHz, 16-bit, stereo. Several programs
 can play at once, each at its own volume; a program with sound at another
 rate converts it (`play` does, for WAV files). The output
@@ -41,8 +42,8 @@ speakers the next time the outputs are asked.
 
 ## The server: `/bin/audiod`
 
-`user/audiod/audiod.c` (controllers, streams, the port) and `codec.c`
-(the codecs, through verbs only), port `"audio"` (protocol in
+`user/audiod/audiod.c` (controllers, streams, the port), `codec.c`
+(the codecs, through verbs only) and `pi.c` (the Raspberry Pis), port `"audio"` (protocol in
 `include/mk/proto.h`: `AUDIO_WRITE`, `AUDIO_READ`, `AUDIO_VOL`, `AUDIO_OUT`, `AUDIO_KEY`,
 `AUDIO_APP`). init starts it when a program
 first looks the port up, and keeps it (the volume lives there; it is not
@@ -192,7 +193,36 @@ a Bluetooth adapter (the Pis), audiod now stays up for headphones only
 (writes get -ENOENT until some connect). Sizes: audiod +1.0 KB; media
 keys and the volume to btd +0.6 KB, play +0.3 KB.
 
+## Raspberry Pi
+
+`user/audiod/pi.c` (arm64 only), used when the device tree is a Pi 4's or a
+Pi 5's. **Written from Linux's drivers' register use; not run on a board
+yet** ([raspberrypi.md](raspberrypi.md), checks 41-44). Playing only: the
+boards have no microphone input.
+
+| Output | How |
+|---|---|
+| HDMI, either port (Pi 4 and 5) | a monitor the firmware lit as HDMI, whose EDID (asked of the firmware) says it has sound: the port's MAI input takes S/PDIF subframes, 48 kHz, 16 bits; N = 6144, the CTS measured by the port; an audio infoframe |
+| the headphone jack (Pi 4; the Pi 5 has none) | PWM1 on GPIO 40 and 41, 125 MHz, 2604 steps: 48.003 kHz, 11 bits |
+
+A monitor with sound plays first, else the jack; `vol out` and Settings
+change it. One of the SoC's 40-bit DMA channels loops over a ring of 32-bit
+words, with an interrupt every 85 ms, made from the same 16-bit ring as HDA's
+each time something is mixed. The hardware has no volume: it is in the words,
+and a change redoes those queued.
+
+QEMU's `raspi4b` has none of these blocks (reading them faults): its
+firmware's date gives it away, and there is no sound card there.
+
 ## Tests
+
+`make pisound-test` (`tests/pisound`, on the host): the whole of audiod
+against a played Pi (its DMA followed word by word, its registers, its
+firmware) on the boards' own device trees: each HDMI port of both boards and
+the jack, the S/PDIF blocks, parity and channel status of every word, the
+sound sample by sample, a volume change on the way, two programs at once,
+silence and playing again, a DVI monitor, one without sound, none, a DMA
+that does not move.
 
 `make audio-test` (`tools/audiotest.py`; `Q35=1`: the q35 machine and its
 ich9-intel-hda): QEMU's `hda-duplex` writing to a WAV file (`-audiodev

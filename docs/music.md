@@ -14,7 +14,7 @@ internet radios. It is an add-on package ([packages.md](packages.md)):
 **Music** in the menu, a song opened in Files or from the sia strip, or:
 
 ```sh
-music                                  # the window, with the last playlist (the first time: the songs in ~/Music)
+music                                  # the window, with the last playlist (when it is empty: the songs in ~/Music, or those that came with SIEOS)
 music song.mp3 "a name with spaces.m4a" ~/Music/album list.m3u
 music https://host/radio.mp3           # a radio
 music -t song.flac                     # plays without a window (-n: decodes only, silent)
@@ -52,6 +52,13 @@ address...*. `.m3u`, `.m3u8` and `.pls` lists are read; *List, Save as...*
 writes an `.m3u`. `~/.music` keeps the playlist and the settings.
 
 ![by night, with a preset](screens/music-night.png)
+
+**Songs that come with the system:** put songs and a list of them,
+`songs.m3u`, in the source's `songs/` folder (not in git). They make the
+package `songs` (`/lib/music/songs`), and every image made then (disk, USB
+key, SD card) has it and the player; `make PKGS= usb` makes one without.
+The player shows them when its list and `~/Music` are empty; *Add, The
+songs that came with SIEOS* adds them to a list.
 
 ## How it works
 
