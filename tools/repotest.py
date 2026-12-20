@@ -6,7 +6,7 @@ one the index names refused, nothing left; pkg install NAME, the program
 runs; installed again: already the newest; a newer version published:
 search says so; an upgrade that is damaged, then one cut short: the old
 version still runs; pkg upgrade; nothing more to upgrade; a damaged index;
-pkg remove. As alice: search works, install is refused.
+pkg remove; the songs (a large package) installed and removed. As alice: search works, install is refused.
 Usage: repotest.py <cpus> <disk image> <repo/ARCH> <qemu command line...> (make repo-test)
 
 Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
@@ -138,6 +138,10 @@ ok("an index cut short: refused", "cut short" in r, r)
 open(index, "wb").write(good)
 r = run("pkg remove python")
 ok("pkg remove", "python removed" in r and "no packages" in run("pkg list"), r)
+r = run("pkg install songs")
+ok("the songs: installed", "installed:" in r and "adagio-oboe.mp3" in run("ls /lib/music/songs"), r)
+r = run("pkg remove songs")
+ok("the songs: removed", "songs removed" in r and "no such" in run("ls /lib/music/songs"), r)
 send("exit")
 login("alice", "alicepass1", "$ ")
 r = run("pkg search", "$ ")

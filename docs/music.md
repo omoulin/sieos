@@ -53,10 +53,12 @@ writes an `.m3u`. `~/.music` keeps the playlist and the settings.
 
 ![by night, with a preset](screens/music-night.png)
 
-**Songs that come with the system:** put songs and a list of them,
-`songs.m3u`, in the source's `songs/` folder (not in git). They make the
-package `songs` (`/lib/music/songs`), and every image made then (disk, USB
-key, SD card) has it and the player; `make PKGS= usb` makes one without.
+**Songs that come with the system:** eight, by Olivier Moulin, made in the
+Reaper DAW driven through an MCP server of the same author. They are in the
+source's `songs/` folder with their list, `songs.m3u`, and make the package
+`songs` (`/lib/music/songs`): it is on every image (disk, USB key, SD card),
+and `pkg install songs` gets it from the repository. Songs added to the
+folder and the list come too; `make PKGS= usb` makes an image without any.
 The player shows them when its list and `~/Music` are empty; *Add, The
 songs that came with SIEOS* adds them to a list.
 

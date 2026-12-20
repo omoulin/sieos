@@ -64,8 +64,8 @@ BINS    := $(filter-out $(KARCH_NOBINS),$(BINS))
 # what is not in the base system. PKGS: those a new disk, key or card gets
 # installed (make PKGS="web python" usb); WEB=1, USBMODEL=1, SDMODEL=1 still
 # mean PKGS=web, PKGS=model. Every image has the same: APPS, all of them (songs:
-# one's own, in songs/, not in git), unless PKGS says otherwise (PKGS=: the base system).
-APPS    := web gl music doom python scriptures model $(if $(wildcard songs/songs.m3u),songs)
+# those of songs/), unless PKGS says otherwise (PKGS=: the base system).
+APPS    := web gl music doom python scriptures model songs
 PKGS    ?= $(if $(filter usb sdcard newdisk pkg-disk,$(MAKECMDGOALS)),$(APPS))
 PKGS    := $(strip $(PKGS) $(if $(WEB),web) $(if $(USBMODEL)$(SDMODEL),model))
 PKGDIR  := $(B)/pkg
@@ -1083,7 +1083,7 @@ images-check:
 # the folder to put on the web server as https://www.sieos.org/repo, where
 # pkg search, install NAME and upgrade look. Unchanged packages keep their
 # version. REPOPKGS: which (doom, gl, music and web too once they are built; what is in repo/ stays)
-REPOPKGS ?= python scriptures $(if $(wildcard $(B)/doom/doom),doom) $(if $(wildcard $(B)/gl/gldemo),gl) $(if $(wildcard $(B)/music/music),music) $(if $(wildcard $(WB)/web),web)
+REPOPKGS ?= python scriptures songs $(if $(wildcard $(B)/doom/doom),doom) $(if $(wildcard $(B)/gl/gldemo),gl) $(if $(wildcard $(B)/music/music),music) $(if $(wildcard $(WB)/web),web)
 repo:
 	$(MAKE) ARCH=x86_64 repo-arch
 	$(MAKE) ARCH=arm64 repo-arch

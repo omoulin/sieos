@@ -28,7 +28,7 @@ $(PKGDIR)/music.pkg: $(MB)/music user/music/music.app user/music/radios.m3u tool
 	@mkdir -p $(@D)
 	$(PKG) build $@ music $(PKGVER) --summary "The music player: MP3, M4A, FLAC, Ogg, Opus, radios" --dir /lib/music --file $(MB)/music /bin/music 755 \
 	    --file user/music/radios.m3u /lib/music/radios.m3u 644 --file $(FF)/COPYING.LGPLv2.1 /lib/music/COPYING.ffmpeg 644 --file user/music/music.app /etc/apps/music.app 644
-# songs: those of songs/ (one's own, not in git nor in the repository), and
+# songs: those of songs/, and
 # songs.m3u, their names and order: what the player has when its list is empty
 SONGS := $(wildcard songs/*.mp3 songs/*.m4a songs/*.flac songs/*.ogg songs/*.opus)
 $(PKGDIR)/songs.pkg: songs/songs.m3u $(SONGS) tools/pkg.py
