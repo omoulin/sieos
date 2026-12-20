@@ -54,7 +54,8 @@ writes an `.m3u`. `~/.music` keeps the playlist and the settings.
 ![by night, with a preset](screens/music-night.png)
 
 **Songs that come with the system:** eight, by Olivier Moulin, made in the
-Reaper DAW driven through an MCP server of the same author. They are in the
+Reaper DAW driven through an MCP server of the same author, under CC BY 4.0
+([songs/LICENSE.md](../songs/LICENSE.md)): free to reuse with credit. They are in the
 source's `songs/` folder with their list, `songs.m3u`, and make the package
 `songs` (`/lib/music/songs`): it is on every image (disk, USB key, SD card),
 and `pkg install songs` gets it from the repository. Songs added to the

@@ -287,3 +287,4 @@ Details: [docs/status.md](docs/status.md).
 
 (c) Olivier Moulin. SIEOS is free software under the GNU General
 Public License, version 3 only (GPL-3.0-only): see [LICENSE](LICENSE).
+The songs in `songs/` are under CC BY 4.0: see [songs/LICENSE.md](songs/LICENSE.md).
