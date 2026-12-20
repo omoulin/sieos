@@ -528,7 +528,7 @@ static void tree_draw(int x0, int y0, int x1, int y1)
             label(ix, y + 4, node[i].open ? "[-]" : "[+]", 2, C_ACCT);
             tx = ix + 3 * KW + 6;
         } else {
-            icon(I_FILE, ix + 6, y + 5, 2);
+            icon(I_FILE, ix + 6, y + 5);
             tx = ix + 36;
         }
         dl_text(tx, y + 4, node[i].name, strlen(node[i].name), SF(2), node[i].dir ? C_TXT : C_DIM, x0, y, x1 - 6, y + TROW);

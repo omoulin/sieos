@@ -379,7 +379,7 @@ static int chip(int x, int y, int ic, const char *s, int kind, int arg)
     int w = 44 + tws(s, 2) + 16;
     dl_rect(x, y, x + w, y + 42, 21, C_FIELD);
     dl_frame(x, y, x + w, y + 42, 21, 1, C_ACC);
-    icon(ic, x + 14, y + 9, 2);
+    icon(ic, x + 14, y + 9);
     dl_text(x + 44, y + 10, s, strlen(s), SF(2), C_TXT, 0, 0, SW, SH);
     hitbox(x, y, x + w, y + 42, kind, arg);
     return x + w;

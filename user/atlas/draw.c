@@ -59,7 +59,7 @@ static const struct { int scale, w, h; const uint8_t *px; } natives[] = {
 #define MAXP  4096                  /* display list entries (more are dropped) */
 #define ARENA (32 << 10)            /* the display list's text */
 
-enum { P_DESK, P_RECT, P_FRAME, P_TEXT, P_PIXMAP, P_SHADE, P_IMAGE, P_PIC };
+enum { P_DESK, P_RECT, P_FRAME, P_TEXT, P_ICON, P_SHADE, P_IMAGE, P_PIC };
 typedef struct {
     uint8_t type;
     uint16_t r, t, len;
@@ -310,13 +310,10 @@ void dl_text(int x, int y, const char *s, int n, int scale, uint32_t c, int cx0,
     arena_n += n;
 }
 
-void dl_pixmap(int x, int y, const char *const *rows, int w, int h, const char *keys, const uint32_t *cols, int size)
+void dl_icon(int x, int y, const uint32_t *px, int n)
 {
-    int box = sz(size), s = (box + w / 2) / w;         /* whole screen pixels per map pixel, the nearest to fill the box */
-    if (s < 1) s = 1;
-    x = sc(x) + (box - w * s) / 2; y = sc(y) + (box - h * s) / 2;   /* (centred in it) */
-    prim_t *p = add(P_PIXMAP, x, y, x + w * s, y + h * s, 0);
-    if (p) { p->rows = rows; p->keys = keys; p->cols = cols; p->scale = s << 16; p->r = w; p->t = h; }
+    prim_t *p = add(P_ICON, sc(x), sc(y), sc(x) + n, sc(y) + n, 0);
+    if (p) p->cols = px;
 }
 
 #define RAW 0x01000000u                /* a strip pixel from another program: shown as it is */
@@ -639,19 +636,14 @@ static void raster(const prim_t *p, int sy, int n, int lo, int hi)
             else for (int x = a; x < b; x++) d[x] -= d[x] >> 2 & 0x3f3f3f;                          /*  its own: darkened, not tinted) */
         }
         break;
-    case P_PIXMAP:                   /* each screen pixel: its map character's colour */
+    case P_ICON:                     /* n x n screen pixels, the top byte of each its opacity */
         for (int y = ya; y < yb; y++) {
-            int ry = (int)(((int64_t)(y - p->y0) << 16) / p->scale);
-            if (ry >= p->t) continue;
-            const char *row = p->rows[ry];
+            const uint32_t *c = p->cols + (y - p->y0) * (p->x1 - p->x0) - p->x0;
             uint32_t *d = strip + (y - org) * PW;
             for (int x = p->x0 > lo ? p->x0 : lo; x < p->x1 && x < hi; x++) {
-                int rx = (int)(((int64_t)(x - p->x0) << 16) / p->scale);
-                if (rx >= p->r) break;
-                char ch = row[rx];
-                if (ch == '.' || ch == ' ') continue;
-                const char *k = strchr(p->keys, ch);
-                if (k) d[x] = p->cols[k - p->keys];
+                uint32_t a = c[x] >> 24, b = 255 - a;
+                if (a) d[x] = ((((c[x] & 0xff00ff) * a + (d[x] & 0xff00ff) * b + 0x800080) >> 8) & 0xff00ff) |
+                              ((((c[x] & 0xff00) * a + (d[x] & 0xff00) * b + 0x8000) >> 8) & 0xff00);
             }
         }
         break;

@@ -241,7 +241,7 @@ screen when the screen is set up (8.5 thousand points at 1920 x 1080,
 33 KiB) and smoothed to each pixel as it is drawn. Glass shows what is
 **behind** it, the desk or another window, blurred (about 12 pixels)
 and 1.7 times as vivid, its tint laid over it by an alpha: **clear**
-glass (a fifth white: the sia strip, the Deskbar, a window's frame), with white text and white icons on it; **milky** glass (menus,
+glass (a fifth white: the sia strip, the Deskbar, a window's frame), with white text on it; **milky** glass (menus,
 the strip's results, cards), with dark text; **smoked** glass (a
 terminal's insides), with light text. Each has a light edge and a bright
 line just inside its top. The focused window's tab is **stained** glass:
@@ -261,15 +261,20 @@ Programs follow it through the theme (`ATW_THEME`, the look
 
 ![the night palette: Settings and sia on dark glass](screens/night.png)
 
-**Icons** (`icons.c`) are one family on a 16 x 16 grid: an ink outline,
-white faces and one amber or blue fill, the pixels kept on purpose (as
-in BeOS, and with the pixel cube). Each map pixel is drawn as whole
-screen pixels, as many as fill the icon's box best, so they stay sharp
-at every zoom. On a tab and on the Deskbar only their shape is drawn, in
-one ink (the faces left out).
-An app's launcher may bring the app's own icon (`icon=`, below), in the same
-colours and a green and a red: the menus and the strip show it, and the
-tabs of its windows its outline. So a package's icon comes with it.
+**Icons** (`icons.c`) are tiles of coloured glass, lit from above with a
+bright rim, a white symbol on each: the same in the menus, the strip, the
+Deskbar and on the tabs. Each is one line of shapes in a 32 x 32 square,
+drawn for the screen's own size, so sharp at every zoom. An app's launcher
+may bring the app's own (`icon=`), so a package's icon comes with it.
+
+| In the line | Meaning |
+|---|---|
+| `2f9df4` | first, the tile's colour |
+| `l x y x y ...` | a line; `w 2.6`: the width of lines from here on |
+| `p x y x y ...` | a filled polygon |
+| `c x y r`, `o x y r` | a disc, a ring |
+| `r x0 y0 x1 y1 r`, `b ...` | a filled box with round corners, its outline |
+| `i c` | the colour from here on: `w` white, `a` amber, `g` green, `r` red, `b` blue, `k` ink, `t` the tile's own |
 
 How: the screen is still drawn in strips (128 rows) with no second
 full-screen picture. A strip with glass in it is drawn with 40 rows and
@@ -390,7 +395,7 @@ kind=terminal
 | `run` | the program (absolute path) |
 | `args` | its arguments (one line) |
 | `kind` | `terminal`: runs in a new terminal; `editor`: opens the editor on an empty, untitled file; `settings`: opens Settings; `git`: the Git window; `mail`: opens Mail; `camera`: the Camera window; `install`: the Install window ([install.md](install.md)); `window`: a program that opens its own window (the web browser): its terminal waits minimized |
-| `icon` | 16 lines `icon=`, each 16 characters, a row of the app's icon: `#` ink, `w` white, `a` amber, `b` blue, `g` green, `r` red, `.` nothing (none: a plain cube) |
+| `icon` | the app's icon, one line of shapes (see *Icons* above; none: a plain cube) |
 | `opens` | the files it opens, by the ends of their names (`opens=mp3 m4a flac`): one chosen in Files or the strip starts it with that file, instead of the editor (launchers in `/etc/apps`) |
 
 - Everyone's apps are in `/etc/apps`: Shell, Assistant chat, Text editor,
@@ -578,7 +583,7 @@ between processes.
 | `atlas.c` | the session: terminals, the Deskbar, the sia strip, menus, input, login |
 | `wm.c` | the windows: tabs, boxes, moving and resizing, the stacking order, workspaces |
 | `files.c`, `edit.c`, `panel.c`, `settings.c`, `mail.c` | the windows' insides: Files, the editor, sia, Settings, Mail |
-| `icons.c` | the icons (16 x 16 pixel maps, one family; their shape alone on a tab) and the SIEOS cube |
+| `icons.c` | the icons (glass tiles drawn from lines of shapes) and the SIEOS cube |
 | `setup.c` | the first start on the screen (the accounts) |
 | `draw.c`, `font.c`, `font13.c`, `font15.c`, `font18.c`, `fontsans.c`, `sans.c`, `screen.c`, `igfx.c` | drawing (and the look: the desk, the glass), the fonts, the screen (and the laptop's Intel display) |
 
@@ -642,7 +647,7 @@ between processes.
   The layout is computed from the screen's size; below 1600 pixels wide
   the Deskbar is narrower.
 - **Drawing** (`draw.c`): a display list (rectangles with round corners,
-  outlines, text, small pixel images for the icons, and shades that darken
+  outlines, text, the icons' small pictures, and shades that darken
   what is under them, for shadows) turned into pixels 16
   rows at a time in a 120 KiB strip, each finished strip copied to video
   memory. No second full-screen image, and only the region that changed

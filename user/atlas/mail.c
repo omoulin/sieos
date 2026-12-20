@@ -704,7 +704,7 @@ static void read_draw(int x0, int y0, int x1, int y1)
         const char *e = strchr(p, '\n');
         if (!memcmp(p, "Attachment: ", 12)) {
             int l = (e ? e : p + strlen(p)) - p - 12;
-            icon(I_FILE, lx, y + 2, 2);
+            icon(I_FILE, lx, y + 2);
             dl_text(lx + 34, y, p + 12, l, SF(2), C_ACCT, x0, y0, x1 - 10, y1);
             hitbox(lx, y, lx + 34 + text_sw(p + 12, l, SF(2)), y + 26, H_MAIL, M_ATT + na);
             if (atlas_debug) say("atlas: dbg mailatt %d at %d %d\n", na + 1, lx + 40, y + 13);
@@ -737,7 +737,7 @@ static void compose_draw(int x0, int y0, int x1, int y1, int focused)
     for (int f = F_TO; f <= F_SUBJ; f++) { label(lx, y + 10, flabel[f], 2, C_DIM); tfield(cx, y, x1 - 20, f); y += 52; }
     if (natt) {                                          /* the files attached: a click takes one off */
         int x = cx;
-        icon(I_FILE, lx, y + 2, 2);
+        icon(I_FILE, lx, y + 2);
         for (int i = 0; i < natt; i++) {
             const char *n = base_name(att[i]);
             int w = tws(n, 2);

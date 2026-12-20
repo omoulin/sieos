@@ -249,12 +249,12 @@ void files_wheel(int w);
 
 /* ---- Icons (icons.c): 12 x 12 pixel maps; the SIEOS cube, 16 x 16. */
 enum { I_TERM, I_SIA, I_FOLDER, I_FILE, I_SETTINGS, I_APP, I_WINDOW, I_PINS, I_GIT, I_MAIL, I_CAM, I_N };
-const char *const *app_icon_rows(int i);             /* the 16 rows of /etc/apps' i-th app's own icon (icon I_N + i), or 0 */
+#define MAXAPP 32
+const char *app_icon_line(int i);                    /* /etc/apps' i-th app's own icon (icon I_N + i; icons.c), or 0 */
 int  app_icon(int i);                                 /* the app's icon: its own, or the one of what it opens */
 int  app_icon_of(const char *prog);                  /* a program's name -> its app's icon (I_WINDOW: it has none) */
 int  client_icon(int w);
-void icon(int kind, int x, int y, int scale);
-void icon_ink(int kind, int x, int y, int scale, int white);   /* its outline only, in C_INK (on the accent: a tab) or white (on clear glass) */
+void icon(int kind, int x, int y);
 void logo(int x, int y, int scale);
 
 /* ---- The windows (wm.c): a title tab as wide as the title (close, zoom),

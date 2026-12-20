@@ -330,9 +330,9 @@ static void draw_one(int w, int f, int keys)
     int cx = tx + t - 12 - BOX, zx = cx - 8 - BOX, me = zx - 12 - k;   /* (close at the end, zoom before it; more: from me) */
     dl_glass(tx, ty, tx + t, y0 + 12, ROUND, f ? C_TAB : GLOSS | ALPHA(1), 0, 0, 0, 0);
     hitbox(tx, ty, tx + t, y0, H_WTAB, w);               /* (before its boxes: they win) */
+    icon(wm_icon(w), tx + 13, ty + 5);
     for (int s = !f; s >= 0; s--) {                      /* (no glass behind white text: its shadow first, to be read over anything) */
         uint32_t c = s ? 0x101830 : ink;
-        icon_ink(wm_icon(w), tx + 14 + s, ty + 5 + s, 2, s ? 2 : !f);
         dl_text(tx + TAB_L + s, ty + 6 + s, title, n, SF(2), c, tx + TAB_L - 2, ty, me, y0);
         if (f) dl_text(tx + TAB_L + 1, ty + 6, title, n, SF(2), c, tx + TAB_L - 2, ty, me, y0);   /* (bold) */
         if (k && me > tx + TAB_L) dl_text(me + 14, ty + 9, more, strlen(more), SSS, c, me, ty, zx - 8, y0);

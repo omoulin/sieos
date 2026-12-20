@@ -214,6 +214,7 @@ $(B)/user/audiod.o: user/audiod/codec.c user/lib/eld.h
 $(B)/user/atlas/%.o: user/atlas/%.c user/atlas/draw.h user/atlas/atlas.h user/lib/mk.h include/mk/*.h $(TOOLDEP)
 	@mkdir -p $(@D)
 	$(TCC) $(UCFLAGS) -c $< -o $@
+$(B)/user/atlas/icons.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS)) -Os   # (shapes: it computes with fractions; each drawn once)
 $(B)/user/atlas/igfx.o: UCFLAGS += -Os      # (runs once, its time the hardware's waits: small, not fast)
 user/atlas/font.c: tools/mkfont.py
 	python3 tools/mkfont.py $@

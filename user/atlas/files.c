@@ -196,7 +196,7 @@ void files_draw(int x0, int y0, int x1, int y1, int focused)
         else if (r & 1) dl_rect(x0 + 6, y, x1 - 6, y + ROW - 2, 6, C_PANEL);
         size_t l = strlen(e->name);
         int app = !e->dir && l > 4 && !strcmp(e->name + l - 4, ".app");
-        icon(e->dir ? I_FOLDER : app ? I_APP : I_FILE, x0 + 16, y + 4, 2);
+        icon(e->dir ? I_FOLDER : app ? I_APP : I_FILE, x0 + 16, y + 4);
         dl_text(x0 + 52, y + 6, e->name, l, SF(2), C_TXT, x0, y, (wide ? kx : x1 - SIZEW) - 16, y + ROW);
         if (e->dir) dl_text(x0 + 53, y + 6, e->name, l, SF(2), C_TXT, x0, y, (wide ? kx : x1 - SIZEW) - 16, y + ROW);   /* (folders bold) */
         const char *kd = kind_of(e);
