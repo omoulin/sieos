@@ -24,7 +24,7 @@ installed when wanted, removed exactly.
 the package `model`; the assistant, if it is running, starts again with it.
 Both are on the disk until the new one is whole and checked, so it needs
 about 1.1 GB free; a download that fails leaves `model` as it was.
-Installing `model` (from its file) goes back. A model file copied to
+`pkg install model` goes back. A model file copied to
 `/models` by hand is left there, and not used while the larger one is.
 
 A desktop entry (`/etc/apps/*.app`) comes with its package: Web.app is in
@@ -101,12 +101,11 @@ number; `pkg` never goes back to an older one by itself.
 
     repo https://host/path
 
-`model` is not published: every image has it. It is installed from a file,
-or put on the disk by `make` (below). `model-large` is published, but GitHub
-refuses files over 100 MB: its package file is in `.gitignore`, and only the
-index is in git. `make REPOPKGS=model-large repo` (with the model in
-`models/`, [llm.md](llm.md)) makes it again in a fresh clone, before the
-`rsync`; a `make repo` without it takes it out of the index, and says so.
+`model` and `model-large` are published too, but GitHub refuses files over
+100 MB: their package files are in `.gitignore`, and only the index is in
+git. `make REPOPKGS="model model-large" repo` (with the models in `models/`,
+[llm.md](llm.md)) makes them again in a fresh clone, before the `rsync`; a
+`make repo` without them takes them out of the index, and says so.
 
 ## Making and installing them
 

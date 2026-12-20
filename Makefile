@@ -1096,8 +1096,8 @@ images-check:
 # the folder to put on the web server as https://www.sieos.org/repo, where
 # pkg search, install NAME and upgrade look. Unchanged packages keep their
 # version. REPOPKGS: which (doom, gl, music and web too once they are built,
-# model-large if its model is in models/: its file, 1 GB, is for the web server, not git; what is in repo/ stays)
-REPOPKGS ?= python scriptures songs $(if $(wildcard $(B)/doom/doom),doom) $(if $(wildcard $(B)/gl/gldemo),gl) $(if $(wildcard $(B)/music/music),music) $(if $(wildcard $(WB)/web),web) $(if $(wildcard models/$(MODELBIG)),model-large)
+# model and model-large if their files are in models/: these packages are for the web server, not git; what is in repo/ stays)
+REPOPKGS ?= python scriptures songs $(if $(wildcard $(B)/doom/doom),doom) $(if $(wildcard $(B)/gl/gldemo),gl) $(if $(wildcard $(B)/music/music),music) $(if $(wildcard $(WB)/web),web) $(if $(wildcard models/$(PKGMODEL)),model) $(if $(wildcard models/$(MODELBIG)),model-large)
 repo:
 	$(MAKE) ARCH=x86_64 repo-arch
 	$(MAKE) ARCH=arm64 repo-arch

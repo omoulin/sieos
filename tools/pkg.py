@@ -229,7 +229,7 @@ def repo(d, pkgs):
     try:
         with open(os.path.join(d, "packages.txt")) as f:
             for n in {ln.split(" ")[1] for ln in f if ln.startswith("pkg ")} - set(there):
-                print(f"repo: {n}: in the index but its file is not in {d}: taken out (model-large is not in git: make REPOPKGS=model-large repo)")
+                print(f"repo: {n}: in the index but its file is not in {d}: taken out (the models are not in git: make REPOPKGS=\"model model-large\" repo)")
     except FileNotFoundError:
         pass
     idx = ["SIEOS-REPO 1"]

@@ -20,8 +20,8 @@ arch = os.path.basename(src)
 tmp = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, tmp, True)
 www = os.path.join(tmp, "repo", arch)
-shutil.copytree(src, www, ignore=shutil.ignore_patterns("model-large-*"))
-for f in glob.glob(os.path.join(os.path.abspath(src), "model-large-*")):      # (1 GB, only read: not copied)
+shutil.copytree(src, www, ignore=shutil.ignore_patterns("model-*"))
+for f in glob.glob(os.path.join(os.path.abspath(src), "model-*.pkg")):      # (up to 1 GB, only read: not copied)
     os.symlink(f, os.path.join(www, os.path.basename(f)))
 slow = [0.0]                                      # seconds to wait between pieces of a package
 
