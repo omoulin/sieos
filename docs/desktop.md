@@ -12,8 +12,8 @@ a shelf.)
 ![a terminal, the sia strip and the Deskbar](screens/desktop.png)
 
 ```
- ┌─ sia │ Ask sia, open a file, run an app...      network ─┐ ┌─ (cube) SIEOS    v ─┐ the menu
- └──────────────────────────────────────────────────────────┘ │ sia: idle    11:38   │ tray
+ ┌─ sia │ Ask sia, open a file, run an app...      network ─┐ ┌─ (cube) SIEOS  11:38 ┐ the menu, the time
+ └──────────────────────────────────────────────────────────┘ │                      │
  ┌──────────────────────┐                                      │ Terminal           > │ apps (running:
  │ ▣ Terminal 1   □  x  │  the tab: icon, title, zoom, close   │ sia                  │ bold, with >)
  ├──────────────────────┴─────────┐                            │ Files                │
@@ -32,7 +32,7 @@ a shelf.)
   up: the focused one's of amber glass, its title in bold with a
   word more after it in the small size (a terminal's size, whether a file
   is saved, the folder in Files); the others' wholly transparent, light on
-  their edges only, the title in white with a thin shadow.
+  their edges only, the title dark or white, by what is behind it.
   A window opened, minimized or brought back shows where it comes from
   or goes: a **ghost** of it, a pane of light and its outline, flies
   between its box and its app's row on the Deskbar (the menu's row for
@@ -42,11 +42,9 @@ a shelf.)
   window; **double-click** it to minimize; right-click it for the window's
   menu: *Minimize*, *Zoom*, *Send to workspace N*, *Close*.
 - **Depth:** each window sits in a thin **rim of glass**, the same on its
-  four sides (4 to 6 pixels), and casts a soft
-  shadow below it (three shades, a little wider each, no blur; the
-  focused window five, further down: it stands above the others); the
-  insides of every window but the focused one are dimmed by 3/16
-  (not another program's: those are shown as the program drew them).
+  four sides, with round corners its insides keep to (another program's
+  too), and casts one wide, soft shadow below it, the focused window's
+  deeper: it stands above the others.
 - **Resize** with the grip (bottom right) or any edge; the smallest is
   360 x 200. New windows go down and to the right of the front one, so
   every tab stays in view; sia opens on the right. Each kind opens at a
@@ -144,15 +142,15 @@ What a window can be:
 - **The menu** (the SIEOS cube): Terminal, sia, Files, Text editor,
   Settings; the apps of `/etc/apps`; every open window (minimized ones
   "(hidden)"); *Lock*, *Log out*.
-- **The tray:** sia's state (idle, local, online) after a dot, lit while
-  sia runs, and the clock in the title size. On a laptop, the battery left of the
+- **The time**, at the right of the same row, in the title size. On a laptop, the battery left of the
   clock (its outline filled as charged; accent while charging, red under
   15%; the % in Settings and `battery`); the menu then has Sleep, and Settings a Power section (the
   lid closed: screen off, or sleep). See [power.md](power.md).
 - **The apps:** Terminal, sia, Files, Text editor, Pins, Settings. A running
   one is in bold with a lit dot (Terminal: and how many, from 2): a click
   brings its window back in front (the terminal used last, for Terminal);
-  otherwise a click starts it. When sia finishes an answer while its
+  otherwise a click starts it. After sia's name, what it is at (thinking, local,
+  online; nothing while idle). When sia finishes an answer while its
   window does not have the keys (hidden, behind, another workspace), its
   row says **new** in the accent until you look at it. Right-click: *New ...* and its windows.
 - **The workspaces**, 1 to 4, each a small map of its windows (where they
@@ -235,22 +233,23 @@ so a machine without a Wi-Fi chip shows "No Wi-Fi on this machine." and the
 desktop never waits for a server that will not come. *Scan* and *Join*
 block the desktop for the few seconds the chip takes.
 
-**The look is glass** (`draw.c`). The desk is a deep navy lit by five
-wide glows, all blues (no rainbow), worked out once at 1/16 of the
+**The look is calm glass** (`draw.c`). The desk is a deep navy under two
+wide, quiet glows, worked out once at 1/16 of the
 screen when the screen is set up (8.5 thousand points at 1920 x 1080,
 33 KiB) and smoothed to each pixel as it is drawn. Glass shows what is
 **behind** it, the desk or another window, blurred (about 12 pixels)
 and 1.7 times as vivid, its tint laid over it by an alpha: **clear**
-glass (a fifth white: the sia strip, the Deskbar, a window's frame), with white text on it; **milky** glass (menus,
-the strip's results, cards), with dark text; **smoked** glass (a
-terminal's insides), with light text. Each has a light edge and a bright
-line just inside its top. The focused window's tab is **stained** glass:
-amber, darker over the dark and paler over the light. Elsewhere the accent is
-solid amber with a bright top row (the chosen buttons, the current workspace, the "sia" chip). The
-chosen row, the workspaces and the tray on clear glass are see-through
-white over it. Only the focused window's **tab** is amber: no frame
-around it. Everything else is in the palette's own colours: light panels
-and lists, dark text.
+glass (a sixth white: the sia strip, the Deskbar, a window's frame), with
+white text on it; **milky** glass (menus, the strip's results, cards),
+with dark text; **smoked** glass (a terminal's insides), with light text.
+Each has one thin light edge, all round. Corners are round and smooth, of
+about one size for windows, tabs, menus and cards. The focused window's tab is **stained** glass:
+amber, a little darker over the dark and paler over the light. Amber is kept for where
+you act: that tab, the chosen buttons, the current workspace, the "sia"
+chip. The others' tabs have no glass at all, so each pixel of their
+titles takes its ink from what is behind it: dark over light, white over
+dark. Everything else is in the palette's own colours: light panels
+and lists, dark text; buttons are flat.
 
 **By night** (Settings → Look: *Night*, or *Auto* by the clock) the same
 glass takes a second palette (`pal_night` in `draw.c`): smoke-tinted
@@ -330,7 +329,7 @@ stretched, and the rest of the desktop does not know. Text comes in
 Deskbar's clock), the body (`S(2)`) and small text (`SS`: the strip's
 right side, sizes in Files, the editor's Explorer heading and path), and
 in **two fonts**. Titles, labels, buttons, names and what you type in a
-field are in **DejaVu Sans**, proportional (`SANS` or-ed into the scale:
+field are in **Inter**, proportional (`SANS` or-ed into the scale:
 `SF(2)`, `STS`, `SSS`; `label()` and `pill()` use it; `text_sw` measures
 it, `text_fit` says how much fits); terminals, the editor's text, line
 numbers and keys stay in **DejaVu Sans Mono**. At 100% each size of each

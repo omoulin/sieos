@@ -273,7 +273,7 @@ void logo(int x, int y, int scale);
 #define WM_INST 16
 #define WM_NWS 4                                      /* workspaces */
 #define TAB_H 34                                      /* a window's tab */
-#define WM_STRIP 6                                    /* the glass over a window's insides: as at its sides (wm.c's RIM and 2) */
+#define WM_STRIP 4                                    /* the glass over a window's insides: as at its sides (wm.c's RIM and 2) */
 #define WM_BODY_DY (WM_STRIP - 48)                    /* wm_body's y0 from the window's top (insides: TBAR + 8 below it) */
 #define ATLAS_ANIM 103                                /* message: the ghost's animation thread -> atlas */
 void wm_init(long atlas_port);                        /* starts the animation's thread */

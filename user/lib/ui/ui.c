@@ -57,13 +57,7 @@ void ui_fill(ui_app *a, int x0, int y0, int x1, int y1, uint32_t c)
         for (int x = x0; x < x1; x++) d[x] = c;
     }
 }
-static int isqrt(int v) { int r = 0; while ((r + 1) * (r + 1) <= v) r++; return r; }
-static int inset(int y, int y0, int y1, int r)   /* how far row y of a box with corner radius r starts inside */
-{
-    if (r <= 0) return 0;
-    int d = y < y0 + r ? y0 + r - y : y >= y1 - r ? y - (y1 - r) + 1 : 0;
-    return d ? r - isqrt(r * r - (d - 1) * (d - 1)) : 0;
-}
+static int isqrt(int v) { int r = v > 1 ? v : 1; for (int n = (r + 1) / 2; n < r; n = (r + v / r) / 2) r = n; return v < 1 ? 0 : r; }
 static int radius(ui_app *a, int r, int x0, int y0, int x1, int y1)
 {
     if (r > a->th.radius) r = a->th.radius;
@@ -71,23 +65,39 @@ static int radius(ui_app *a, int r, int x0, int y0, int x1, int y1)
     if (r > (y1 - y0) / 2) r = (y1 - y0) / 2;
     return r;
 }
+/* The round corners of a box, smooth: each pixel as much of c as the arc
+ * leaves in it (of a ring t wide; t 0: filled). */
+static int part(int v) { return v < 0 ? 0 : v > 16 ? 16 : v; }
+static void corners(ui_app *a, int x0, int y0, int x1, int y1, int r, int t, uint32_t c)
+{
+    for (int k = 0; k < 4; k++)
+        for (int y = 0; y < r; y++)
+            for (int x = 0; x < r; x++) {
+                int px = k & 1 ? x1 - 1 - x : x0 + x, py = k & 2 ? y1 - 1 - y : y0 + y, u = 2 * (r - x) - 1, v = 2 * (r - y) - 1;
+                if (px < a->cx0 || px >= a->cx1 || py < a->cy0 || py >= a->cy1) continue;
+                int d = isqrt(64 * (u * u + v * v)), in = part(16 * r - d + 8) - (t ? part(16 * (r - t) - d + 8) : 0);
+                uint32_t *p = &a->px[(size_t)py * a->W + px];
+                if (in > 0) *p = in == 16 ? c : ui_mix(*p, c, in * 16);
+            }
+}
 void ui_rrect(ui_app *a, int x0, int y0, int x1, int y1, int r, uint32_t c)
 {
     r = radius(a, r, x0, y0, x1, y1);
-    int ya = y0 > a->cy0 ? y0 : a->cy0, yb = y1 < a->cy1 ? y1 : a->cy1;
-    for (int y = ya; y < yb; y++) { int i = inset(y, y0, y1, r); ui_fill(a, x0 + i, y, x1 - i, y + 1, c); }
+    ui_fill(a, x0 + r, y0, x1 - r, y0 + r, c);
+    ui_fill(a, x0, y0 + r, x1, y1 - r, c);
+    ui_fill(a, x0 + r, y1 - r, x1 - r, y1, c);
+    corners(a, x0, y0, x1, y1, r, 0, c);
 }
 void ui_frame(ui_app *a, int x0, int y0, int x1, int y1, int r, int t, uint32_t c)
 {
     r = radius(a, r, x0, y0, x1, y1);
-    int ir = r > t ? r - t : 0, ya = y0 > a->cy0 ? y0 : a->cy0, yb = y1 < a->cy1 ? y1 : a->cy1;
-    for (int y = ya; y < yb; y++) {
-        int i = inset(y, y0, y1, r);
-        if (y < y0 + t || y >= y1 - t) { ui_fill(a, x0 + i, y, x1 - i, y + 1, c); continue; }
-        int j = inset(y, y0 + t, y1 - t, ir);
-        ui_fill(a, x0 + i, y, x0 + t + j, y + 1, c);
-        ui_fill(a, x1 - t - j, y, x1 - i, y + 1, c);
-    }
+    if (r && r < t) r = t;
+    ui_fill(a, x0 + r, y0, x1 - r, y0 + t, c);
+    ui_fill(a, x0 + r, y1 - t, x1 - r, y1, c);
+    int ya = y0 + (r ? r : t), yb = y1 - (r ? r : t);
+    ui_fill(a, x0, ya, x0 + t, yb, c);
+    ui_fill(a, x1 - t, ya, x1, yb, c);
+    corners(a, x0, y0, x1, y1, r, t, c);
 }
 
 int ui_tw(ui_app *a, int n) { return n * a->cw; }
@@ -131,11 +141,11 @@ void ui_icon(ui_app *a, int icon, int cx, int cy, uint32_t c)
 static void theme_load(ui_app *a)
 {
     atlas_theme_t t;
-    static const uint32_t frost[ATT_N] = { 0x34478f, 0xbfc6de, 0xb9c1d6, 0xffc93c, 0x1a2238, 0x4a5470, 0xd9e0f2, 0xfbfcff, 0x1a2238,
-                                           0xc8322a, 0xbcd0f7, 0x3a4a8c, 0x2a1d00, 0xf3f5fa, 0xffffff, 0x2a3350, 0x8a5200 };   /* (draw.c's, as shown) */
+    static const uint32_t frost[ATT_N] = { 0x2c448c, 0xdde1ec, 0xd0d7e8, 0xffc93c, 0x18213d, 0x4c587a, 0xe4e9f4, 0xfbfcff, 0x18213d,
+                                           0xc8322a, 0xc9dafa, 0x3a4a8c, 0x2a1d00, 0xf4f6fc, 0xffffff, 0x2a3350, 0x8a5200 };   /* (draw.c's, as shown) */
     memset(&t, 0, sizeof t);
     if (ui_sys_call(ATLAS_WIN_THEME, (uint64_t)a->win, 0, 0, 0, 0, &t, sizeof t) < 0 || t.size < sizeof t) {
-        t.look = UI_LOOK_FROST; t.zoom = (uint16_t)(a->zoom ? a->zoom : 100); t.radius = 12; t.text = 98304 * t.zoom / 100;
+        t.look = UI_LOOK_FROST; t.zoom = (uint16_t)(a->zoom ? a->zoom : 100); t.radius = 14; t.text = 98304 * t.zoom / 100;
         memcpy(t.pal, frost, sizeof frost);
     }
     ui_theme *h = &a->th;
@@ -393,15 +403,34 @@ void ui_draw_tree(ui_widget *w)
     if (a->cx0 < a->cx1 && a->cy0 < a->cy1) for (ui_widget *c = w->first; c; c = c->next) ui_draw_tree(c);
     a->cx0 = cx0; a->cy0 = cy0; a->cx1 = cx1; a->cy1 = cy1;
 }
+/* An overlay (a menu, a question): round corners, what is under them kept
+ * meanwhile, and a soft shadow (within ui_hide's damage). */
 static void draw_over(ui_widget *o)
 {
     ui_app *a = o->app;
-    int s = ui_sc(a, 6);
-    ui_fill(a, o->x + s, o->y + o->h, o->x + o->w + s, o->y + o->h + s, ui_mix(a->th.bg, 0, 160));   /* (a hard shadow, as atlas's) */
-    ui_fill(a, o->x + o->w, o->y + s, o->x + o->w + s, o->y + o->h + s, ui_mix(a->th.bg, 0, 160));
+    enum { RM = 32 };
+    uint32_t was[4][RM * RM];
+    int s = ui_sc(a, 8), r = ui_sc(a, 12) < RM ? ui_sc(a, 12) : RM, x0 = o->x, y0 = o->y, x1 = x0 + o->w, y1 = y0 + o->h;
+    int c0 = a->cx0, c1 = a->cy0, c2 = a->cx1, c3 = a->cy1;
+    for (int y = y0 - s > c1 ? y0 - s : c1; y < y1 + s && y < c3; y++)
+        for (int x = x0 - s > c0 ? x0 - s : c0; x < x1 + s && x < c2; x++) {
+            int u = x < x0 + r ? x0 + r - x : x >= x1 - r ? x - x1 + r + 1 : 0, v = y < y0 + r ? y0 + r - y : y >= y1 - r ? y - y1 + r + 1 : 0;
+            if (u <= r && v <= r && !(u && v)) { if (!u || !v) x = x < x1 - r - 1 ? x1 - r - 1 : x; continue; }   /* (inside) */
+            int d = isqrt(u * u + v * v) - r;
+            uint32_t *p = &a->px[(size_t)y * a->W + x];
+            if (d < s) *p = ui_mix(*p, 0x0a1440, 80 * (s - (d < 0 ? 0 : d)) / s * (s - (d < 0 ? 0 : d)) / s);
+        }
+#define CORNERS for (int k = 0; k < 4; k++) for (int y = 0; y < r; y++) for (int x = 0; x < r; x++) { \
+        int px = k & 1 ? x1 - 1 - x : x0 + x, py = k & 2 ? y1 - 1 - y : y0 + y; \
+        if (px < c0 || px >= c2 || py < c1 || py >= c3) continue; \
+        uint32_t *p = &a->px[(size_t)py * a->W + px];
+    CORNERS was[k][y * RM + x] = *p; }
     ui_draw_tree(o);
+    CORNERS int u = 2 * (r - x) - 1, v = 2 * (r - y) - 1, in = part(16 * r - isqrt(64 * (u * u + v * v)) + 8); *p = ui_mix(was[k][y * RM + x], *p, in * 16); }
+#undef CORNERS
+    a->cx0 = c0; a->cy0 = c1; a->cx1 = c2; a->cy1 = c3;
+    ui_frame(a, x0, y0, x1, y1, r, 1, a->th.line);
     a->cx0 = 0; a->cy0 = 0; a->cx1 = a->W; a->cy1 = a->H;
-    ui_frame(a, o->x, o->y, o->x + o->w, o->y + o->h, 0, ui_sc(a, 2) ? ui_sc(a, 2) : 1, a->th.line);
 }
 void ui_flush(ui_app *a)
 {

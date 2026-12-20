@@ -215,6 +215,7 @@ $(B)/user/atlas/%.o: user/atlas/%.c user/atlas/draw.h user/atlas/atlas.h user/li
 	@mkdir -p $(@D)
 	$(TCC) $(UCFLAGS) -c $< -o $@
 $(B)/user/atlas/icons.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS)) -Os   # (shapes: it computes with fractions; each drawn once)
+$(foreach f,setup inst cam repo pins settings mail,$(B)/user/atlas/$(f).o): UCFLAGS += -Os   # (screens with little to draw: small, not fast)
 $(B)/user/atlas/igfx.o: UCFLAGS += -Os      # (runs once, its time the hardware's waits: small, not fast)
 user/atlas/font.c: tools/mkfont.py
 	python3 tools/mkfont.py $@

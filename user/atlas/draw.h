@@ -35,12 +35,12 @@ void draw_init(const screen_t *s);
 void dl_reset(void);                /* start a new picture */
 void dl_desk(void);                 /* the desk: its colours, the whole screen */
 void dl_rect(int x0, int y0, int x1, int y1, int r, uint32_t c);           /* filled, corner radius r (c FROST | tint: glass; GLOSS: glossy) */
-void dl_glass(int x0, int y0, int x1, int y1, int r, uint32_t c, int hx0, int hy0, int hx1, int hy1);   /* glass (c FROST),
-                                       not worked out in the hole (what will cover it: a window's insides) */
+void dl_slab(int x0, int y0, int x1, int y1, int r, uint32_t c, int hx0, int hy0, int hx1, int hy1, int square);   /* a fill, glass not worked
+                                       out in the hole (what will cover it); square: 1 top left, 2 top right, 4, 8 bottom: these corners not round */
+void dl_soft(int x0, int y0, int x1, int y1, int r, int s, int k, int hx0, int hy0, int hx1, int hy1, int which);   /* a soft shadow, s wide, k/256 dark */
+void dl_clip(int x0, int y0, int x1, int y1, int r, int on);           /* from on 1 to on 0: drawn inside round corners (the top left one square) */
+void dl_ink(int x0, int y0, int x1, int y1, int on);                   /* from on 1 to on 0: what is drawn (white) is dark where it is light behind */
 void dl_frame(int x0, int y0, int x1, int y1, int r, int t, uint32_t c);   /* outline, t pixels thick */
-void dl_shade(int x0, int y0, int x1, int y1, int r, int k);               /* darken what is under it: k 1 to 3/4, 2 to 1/2, 3 to 7/8, 4 to 13/16 */
-void dl_shadow(int x0, int y0, int x1, int y1, int r, int k, int hx0, int hy0, int hx1, int hy1);   /* the same, k 3, but not
-                                       in the hole (what will cover it: a window over its own shadow) */
 /* Text. Its size is a 16.16 fixed-point scale (S(2): twice the font's
  * 6 x 11 pixels), any value, so text grows smoothly with the zoom. */
 #define S(n) ((n) << 16)
@@ -73,7 +73,7 @@ void present_pointer(int ox, int oy, int x, int y);   /* the pointer moved from 
 /* The colours the desktop draws in (atlas.h's C_...), the look's: glass.
  * GLOSS with FROST: stained glass, its colour lit by what is behind it. GLOSS
  * with an ALPHA: no colour at all, only the light on its edges.
- * A colour with FROST is glass of that tint (dl_rect, dl_glass): what is
+ * A colour with FROST is glass of that tint (dl_rect): what is
  * behind it shows through, blurred, the tint laid over it by its ALPHA. A
  * fill or an outline with an ALPHA (and no FROST) is laid over what is
  * there, unblurred: see-through. */

@@ -66,7 +66,7 @@ static void button_draw(ui_widget *w)
     int r = ui_sc(A, flat ? 8 : 21);
     uint32_t bg = on ? TH->accent : (w->flags & F_HOVER) && !off ? ui_mix(TH->face, TH->accent, 48) : flat ? 0 : TH->face;
     if (bg || !flat) ui_rrect(A, w->x, w->y, w->x + w->w, w->y + w->h, r, bg ? bg : TH->face);
-    if (!flat || focused(w)) ui_frame(A, w->x, w->y, w->x + w->w, w->y + w->h, r, focused(w) ? 2 * line_w(A) : 1, focused(w) || on ? TH->accent : TH->line);
+    if (focused(w)) ui_frame(A, w->x, w->y, w->x + w->w, w->y + w->h, r, 2 * line_w(A), TH->accent);
     uint32_t fg = off ? TH->dim : on ? TH->ink : TH->text;
     if (w->b) ui_icon(A, w->b, w->x + w->w / 2, w->y + w->h / 2, fg);
     else ui_ytext(w, w->text, fg, w->x + (w->w - ui_sw(A, w->text, len(w->text))) / 2, w->x + w->w);
@@ -310,7 +310,7 @@ void ui_scroll_range(ui_widget *w, int total, int page) { w->b = total; w->c = p
 /* ---- List: rows from the program (ui_list_model), columns, a header, a
  * scroll bar; value = the chosen row; fn: Enter or a double click. */
 typedef struct { int ncol, rows, top, grab, widths[8]; char *titles[8]; ui_cell_fn cell; void *cdata; ui_fn sel; void *sdata; } list_t;
-static int row_h(ui_app *a) { return a->chh + ui_sc(a, 12); }
+static int row_h(ui_app *a) { return a->chh + ui_sc(a, 18); }
 static int list_head(ui_widget *w) { list_t *l = w->ext; return l->titles[0] ? row_h(A) : 0; }
 static int list_page(ui_widget *w) { int p = (w->h - list_head(w)) / row_h(A); return p < 1 ? 1 : p; }
 static void list_show(ui_widget *w)
@@ -345,8 +345,8 @@ static void list_draw(ui_widget *w)
     }
     for (int r = l->top, y = w->y + hh; r < l->rows && y < w->y + w->h; r++, y += rh) {
         if (r == w->value) {
-            ui_fill(A, w->x, y, x1, y + rh, TH->chosen);
-            if (A->focus == w) ui_fill(A, w->x, y, w->x + ui_sc(A, 4), y + rh, TH->accent);
+            int m = ui_sc(A, 4);
+            ui_rrect(A, w->x + m, y + 1, x1 - m, y + rh - 1, ui_sc(A, 12), A->focus == w ? ui_mix(TH->list, TH->accent, 76) : TH->chosen);
         }
         for (int i = 0; i < l->ncol; i++) {
             const char *t = l->cell ? l->cell(l->cdata, r, i) : 0;
@@ -354,7 +354,7 @@ static void list_draw(ui_widget *w)
         }
     }
     if (sb) ui_scroll_draw(w, l->top, l->rows, list_page(w), x1, w->y + hh, w->x + w->w, w->y + w->h, 1);
-    ui_frame(A, w->x, w->y, w->x + w->w, w->y + w->h, 0, 1, A->focus == w ? TH->accent : TH->line);
+    ui_frame(A, w->x, w->y, w->x + w->w, w->y + w->h, 0, 1, TH->line);
 }
 static void list_choose(ui_widget *w, int r)
 {

@@ -11,8 +11,9 @@
  *   └─────────────────────────────────┘  edge) resizes.
  *
  * Every window has its tab up: the focused one's of amber glass, the
- * others' wholly transparent, light on its edges only. The glass around a window is thin, the same on
- * its four sides. A window opened, minimized or brought back shows where it
+ * others' wholly transparent, light on its edges only, its title dark or
+ * white by what is behind it. The glass around a window is thin, the same on
+ * its four sides, its corners round. A window opened, minimized or brought back shows where it
  * comes from or goes: a ghost of it (a pane of light, its outline) flies
  * between its box and its app's row on the Deskbar (200 ms, easing out). A
  * thread ticks every 16 ms only while a ghost moves.
@@ -32,9 +33,9 @@
 #define BOX 20                           /* the tab's close and zoom boxes */
 #define TAB_L 44                         /* the tab: its icon, before the title */
 #define TAB_R (16 + BOX + 8 + BOX + 12)  /* ... zoom and close, after it */
-#define RIM 4                            /* the glass around a window's sides and bottom (WM_STRIP: its top, and 2 of its box) */
-#define ROUND 9                          /* its corners */
-#define MARGIN 32                        /* what its rim and shadow reach beyond it */
+#define RIM 2                            /* the glass around a window's sides and bottom (WM_STRIP: its top, and 2 of its box) */
+#define ROUND 20                         /* its corners, and its tab's */
+#define MARGIN 96                        /* what its rim and shadow reach beyond it */
 
 typedef struct {
     int known, ws, min, max;             /* placed once; its workspace; minimized; zoomed */
@@ -326,37 +327,36 @@ static void draw_one(int w, int f, int keys)
     wm_title(w, title, sizeof title);
     int n = strlen(title), k = tab_more(w, more, sizeof more);
     /* the tab, before the window's glass */
-    uint32_t ink = f ? C_INK : C_GTXT;
+    uint32_t ink = f ? C_INK : 0xffffff;
     int cx = tx + t - 12 - BOX, zx = cx - 8 - BOX, me = zx - 12 - k;   /* (close at the end, zoom before it; more: from me) */
-    dl_glass(tx, ty, tx + t, y0 + 12, ROUND, f ? C_TAB : GLOSS | ALPHA(1), 0, 0, 0, 0);
+    dl_slab(tx, ty, tx + t, y0 + 1, ROUND, f ? C_TAB : GLOSS | ALPHA(1), 0, 0, 0, 0, 4 | 8);
     hitbox(tx, ty, tx + t, y0, H_WTAB, w);               /* (before its boxes: they win) */
     icon(wm_icon(w), tx + 13, ty + 5);
-    for (int s = !f; s >= 0; s--) {                      /* (no glass behind white text: its shadow first, to be read over anything) */
-        uint32_t c = s ? 0x101830 : ink;
-        dl_text(tx + TAB_L + s, ty + 6 + s, title, n, SF(2), c, tx + TAB_L - 2, ty, me, y0);
-        if (f) dl_text(tx + TAB_L + 1, ty + 6, title, n, SF(2), c, tx + TAB_L - 2, ty, me, y0);   /* (bold) */
-        if (k && me > tx + TAB_L) dl_text(me + 14, ty + 9, more, strlen(more), SSS, c, me, ty, zx - 8, y0);
-        box(cx + s, ty + 7 + s, 0, c, H_WMBTN, w * 4 + 2, !s);
-        if (zx >= tx + TAB_L) box(zx + s, ty + 7 + s, 1, c, H_WMBTN, w * 4 + 1, !s);
-    }
+    if (!f) dl_ink(tx + TAB_L - 2, ty + 2, tx + t - 6, y0 - 2, 1);   /* (no glass behind it: read over anything) */
+    dl_text(tx + TAB_L, ty + 6, title, n, SF(2), ink, tx + TAB_L - 2, ty, me, y0);
+    if (f) dl_text(tx + TAB_L + 1, ty + 6, title, n, SF(2), ink, tx + TAB_L - 2, ty, me, y0);   /* (bold) */
+    if (k && me > tx + TAB_L) dl_text(me + 14, ty + 9, more, strlen(more), SSS, ink, me, ty, zx - 8, y0);
+    box(cx, ty + 7, 0, ink, H_WMBTN, w * 4 + 2, 1);
+    if (zx >= tx + TAB_L) box(zx, ty + 7, 1, ink, H_WMBTN, w * 4 + 1, 1);
+    if (!f) dl_ink(tx + TAB_L - 2, ty + 2, tx + t - 6, y0 - 2, 0);
     if (atlas_debug) {
         say("atlas: dbg wtab %s at %d %d\n", title, tx + TAB_L + tws(title, 2) / 2, y0 - TAB_H / 2);
         say("atlas: dbg wclose %d at %d %d\n", w, tx + t - 12 - BOX / 2, y0 - TAB_H + 7 + BOX / 2);
         say("atlas: dbg wzoom %d at %d %d\n", w, tx + t - 12 - BOX - 8 - BOX / 2, y0 - TAB_H + 7 + BOX / 2);
     }
-    /* its shadow, soft: steps a little wider each, below its glass (within damage()'s MARGIN); the
-       focused window's deeper (five steps, further down): it stands above the others */
-    for (int k = f ? 5 : 3; k >= 1; k--)
-        dl_shadow(x0 - RIM - 3 * k + 3, y0 + (f ? 3 : 2) * k + 3, x1 + RIM + 3 * k - 3, y1 + RIM + 4 * k, ROUND + 3 * k, 3, x0 - RIM + 3, y0, x1 + RIM - 3, y1 + RIM - 3);
+    /* its shadow, soft and wide, below it (within damage()'s MARGIN); the focused window's deeper: it stands above the others */
+    int gx0 = x0 - RIM, gx1 = x1 + RIM, gy1 = y1 + RIM;
+    if (f) dl_soft(gx0 + 4, y0 + 22, gx1 - 4, gy1 + 20, ROUND, 70, 120, gx0, y0, gx1, gy1, 0);
+    else dl_soft(gx0 + 2, y0 + 10, gx1 - 2, gy1 + 8, ROUND, 40, 64, gx0, y0, gx1, gy1, 1);
     /* the window: a slab of clear glass, of which a thin rim shows; its
-       ground under the insides (the glass is not worked out there: they cover it).
-       A terminal: no ground, its insides are glass too (smoked: atlas.c) */
-    dl_glass(x0 - RIM, y0, x1 + RIM, y1 + RIM, ROUND, C_CLEAR, x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2);
+       ground under the insides (the glass is not worked out there: they cover it),
+       which keep inside its round corners. A terminal: no ground, its insides are glass too (smoked: atlas.c) */
+    dl_slab(gx0, y0, gx1, gy1, ROUND, C_CLEAR, x0 + 2, y0 + ROUND, x1 - 2, y1 - ROUND, tx == gx0 ? 1 : 0);
+    dl_clip(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, ROUND - 4, 1);
     if (w >= W_CLIENT0 - 9) dl_rect(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, 0, C_PANEL);
     hitbox(x0, y0, x1, y1, H_WIN, w);
     wm_body(w, x0, y0 + WM_BODY_DY, x1, y1, keys);
-    if (!f && w < W_CLIENT0) dl_shade(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, 0, 4);   /* (behind: its insides dimmed by 3/16, the focused one stands
-                                                         out; another program's insides stay as it drew them) */
+    dl_clip(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, ROUND - 4, 0);
     /* the grip: three short diagonals in the bottom-right corner */
     for (int i = 0; i < 3; i++)
         for (int k = 0; k <= 4 + 5 * i; k += 2)

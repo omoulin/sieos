@@ -221,10 +221,10 @@ print("ok: web: an address typed in the toolbar (Ctrl-L: the toolkit's text fiel
 
 x0, y0, x1, y1 = window(17)
 img = shot("21b-web-toolbar")
-bar = (x0 + 4, y0 + 6 * ZOOM, x1 - 4, y0 + 6 * ZOOM + 38)    # the toolbar (the UI toolkit's): in the look's colours
-if count(img, "b9c1d6", bar) + count(img, "b9c1d6", (bar[0], bar[1] + 1, bar[2], bar[3] + 1)) < 40:   # (every row: they are one pixel high)
+bar = (x0 + 4, y0 + 4 * ZOOM, x1 - 4, y0 + 4 * ZOOM + 38)    # the toolbar (the UI toolkit's): in the look's colours
+if count(img, "d0d7e8", bar) + count(img, "d0d7e8", (bar[0], bar[1] + 1, bar[2], bar[3] + 1)) < 40:   # (every row: they are one pixel high)
     fail("the toolbar is not in the desktop's colours (its edges)")
-click((x0 + 2 * ZOOM + 20) / ZOOM, (y0 + 6 * ZOOM + 20) / ZOOM)   # the toolbar's back button (its insides: 2 and 6 in; the button 5..35)
+click((x0 + 2 * ZOOM + 20) / ZOOM, (y0 + 4 * ZOOM + 20) / ZOOM)   # the toolbar's back button (its insides: 2 and 4 in; the button 5..35)
 until("the basic page again", lambda img: page_shown(img, ("ff0000", "00ff00", "0000ff")))
 print("ok: web: back (the toolkit's toolbar), the toolbar in the look's colours, the page in its own")
 
@@ -232,7 +232,7 @@ def red(img):
     x0, y0, x1, y1 = window(17)
     return count(img, "ff0000", (x0 + 4, y0 + 80, x1 - 4, y1 - 4))
 before = red(shot("poll"))
-click((x1 - 2 * ZOOM - 20) / ZOOM, (y0 + 6 * ZOOM + 20) / ZOOM)   # the menu (the toolbar's last tool), then "Zoom in"
+click((x1 - 2 * ZOOM - 20) / ZOOM, (y0 + 4 * ZOOM + 20) / ZOOM)   # the menu (the toolbar's last tool), then "Zoom in"
 time.sleep(0.6)
 shot("23-web-menu")
 for _ in range(4):                               # (Open an address, Reload, Stop, Zoom in)

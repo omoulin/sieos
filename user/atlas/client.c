@@ -218,7 +218,7 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         atlas_theme_t t;
         memset(&t, 0, sizeof t);
         t.size = sizeof t; t.look = draw_night_get() ? ATLAS_LOOK_NIGHT : ATLAS_LOOK_FROST; t.zoom = (uint16_t)atlas_zoom_get();
-        t.radius = 12;
+        t.radius = 14;
         t.text = (int32_t)(((int64_t)S(2) * draw_zoom_get()) >> 16);
         for (int i = 0; i < ATT_N; i++) t.pal[i] = draw_shown(pal[i]);
         msg_t r = { .w = { 0 }, .sbuf = &t, .slen = sizeof t };

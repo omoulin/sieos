@@ -57,7 +57,7 @@ def at(name):
     if v is None: d.fail(f"packages did not say where its {name} is")
     x0, y0 = (int(a) for a in d.last("atlas: dbg window 17 at ").split()[:2])
     x, y = (int(a) for a in v.split()[:2])
-    return round((x0 + 2) * 0.75) + x, round((y0 + 6) * 0.75) + y
+    return round((x0 + 2) * 0.75) + x, round((y0 + 4) * 0.75) + y
 
 def press(name): d.click(*at(name)); time.sleep(0.3)
 

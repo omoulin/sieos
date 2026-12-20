@@ -107,8 +107,7 @@ static uint64_t frame_us;
 
 /* ---- The layout, computed from the screen's size (any size works). */
 static int M, DBW, DBX, STX1, STY1;     /* margin; the Deskbar's width and left; the strip's right and bottom */
-#define DB_MENU 52                      /* the Deskbar: its menu row, tray, app rows, workspaces */
-#define DB_TRAY 40
+#define DB_MENU 60                      /* the Deskbar: its menu row (and the clock), app rows, workspaces */
 #define DB_ROW 40
 #define DB_WS 48
 static void geometry(void)
@@ -214,7 +213,7 @@ static void power_event(const acpi_status_t *n)
     if (shut != was) say("atlas: lid %s%s\n", shut ? "closed: " : "open", shut ? (atlas_lid_sleep ? "sleep" : "screen off") : "");
     if (shut && !was && atlas_lid_sleep && !woke) { lock(); power(POWER_SLEEP); }   /* (back here once awake; woken lid closed: screen off) */
     else if (shut != was) screen_blank(shut);
-    if (mode == SESSION) redraw_box(DBX, M + DB_MENU, DBX + DBW, M + DB_MENU + DB_TRAY);
+    if (mode == SESSION) redraw_box(DBX, M, DBX + DBW, M + DB_MENU + 2 * DB_ROW);
 }
 
 static void hpd_thread(void *arg)                        /* the Intel display's hot-plug pins, twice a second: */
@@ -702,13 +701,13 @@ static int db_running(int k)
     if (dbapps[k].act == A_TERM) { for (int t = 0; t < MAXTERM; t++) if (terms[t].used) return 1; return 0; }
     return win_used(dbapps[k].act == A_SIA ? W_SIA : dbapps[k].act == A_FILES ? W_FILES : dbapps[k].act == A_EDITOR ? W_EDIT : dbapps[k].act == A_PINS ? W_PINS : W_SET);
 }
-static int db_h(void) { return DB_MENU + DB_TRAY + NDB * DB_ROW + DB_WS + 10; }
+static int db_h(void) { return DB_MENU + NDB * DB_ROW + DB_WS + 10; }
 int atlas_dock(int w, int *x0, int *y0, int *x1, int *y1)   /* (where a window's ghost flies to and from: wm.c) */
 {
     int act = w < MAXTERM ? A_TERM : w == W_SIA ? A_SIA : w == W_FILES ? A_FILES : w == W_EDIT ? A_EDITOR : w == W_PINS ? A_PINS : w == W_SET ? A_SETTINGS : -1;
     *x0 = DBX + 6; *x1 = DBX + DBW - 6; *y0 = M + 6; *y1 = M + DB_MENU - 4;   /* (the menu: the cube) */
     for (int k = 0; k < NDB; k++)
-        if (dbapps[k].act == act) { *y0 = M + DB_MENU + DB_TRAY + 4 + k * DB_ROW; *y1 = *y0 + DB_ROW - 2; }
+        if (dbapps[k].act == act) { *y0 = M + DB_MENU + 4 + k * DB_ROW; *y1 = *y0 + DB_ROW - 2; }
     return 1;
 }
 static void clock_text(char *ck)
@@ -720,37 +719,31 @@ static void clock_text(char *ck)
 static void draw_deskbar(void)
 {
     int x0 = DBX, y0 = M, x1 = DBX + DBW, y1 = M + db_h();
-    dl_rect(x0, y0, x1, y1, 16, C_CLEAR);
+    dl_rect(x0, y0, x1, y1, 24, C_CLEAR);
     hitbox(x0, y0, x1, y1, H_DESK, -1);
-    int menu_open = mn.on && mn.win == -2;               /* the menu row: the cube, SIEOS */
-    if (menu_open || (ptr_x >= x0 && ptr_x < x1 && ptr_y >= y0 && ptr_y < y0 + DB_MENU)) dl_rect(x0 + 6, y0 + 6, x1 - 6, y0 + DB_MENU - 4, 10, C_WASH);
-    logo(x0 + 16, y0 + 10, 2);
-    bold(x0 + 60, y0 + 15, "SIEOS", C_GTXT, x1);
-    label(x1 - 34, y0 + 15, "v", 2, C_GDIM);
+    int menu_open = mn.on && mn.win == -2;               /* the menu row: the cube, SIEOS; the time */
+    if (menu_open || (ptr_x >= x0 && ptr_x < x1 && ptr_y >= y0 && ptr_y < y0 + DB_MENU)) dl_rect(x0 + 8, y0 + 8, x1 - 8, y0 + DB_MENU - 4, 16, C_WASH);
+    logo(x0 + 18, y0 + 14, 2);
+    bold(x0 + 60, y0 + 19, "SIEOS", C_GTXT, x1);
     hitbox(x0 + 6, y0 + 6, x1 - 6, y0 + DB_MENU - 4, H_DBMENU, 0);
     if (atlas_debug) say("atlas: dbg dbmenu at %d %d\n", x0 + 100, y0 + DB_MENU / 2);
-    int ty = y0 + DB_MENU;                               /* the tray */
-    dl_rect(x0 + 8, ty + 3, x1 - 8, ty + DB_TRAY - 3, 10, C_CELL);
     char st[48], ck[8];
     panel_status(st, sizeof st);
     clock_text(ck);
-    {                                                    /* sia's state: a dot (lit when sia runs), then the words */
-        int idle = !strcmp(st, "sia: idle");
-        dl_rect(x0 + 18, ty + 15, x0 + 28, ty + 25, 5, idle ? C_GDIM : C_ACC);
-        dl_text(x0 + 38, ty + 9, st, strlen(st), SF(2), C_GTXT, 0, 0, atlas_power.flags & ACPI_BAT ? x1 - 66 - text_sw(ck, 5, STS) : x1 - 100, SH);
-    }
-    dl_text(x1 - 16 - text_sw(ck, 5, STS), ty + 6, ck, 5, STS, C_GTXT, 0, 0, SW, SH);   /* (title size) */
+    int kx = x1 - 22 - text_sw(ck, 5, STS);
+    dl_text(kx, y0 + 16, ck, 5, STS, C_GTXT, 0, 0, SW, SH);   /* (title size, bold) */
+    dl_text(kx + 1, y0 + 16, ck, 5, STS, C_GTXT, 0, 0, SW, SH);
     if (atlas_power.flags & ACPI_BAT) {                  /* the battery: its outline, filled as charged */
-        int bx = x1 - 30 - text_sw(ck, 5, STS) - 24, by = ty + 14, pc = atlas_power.percent < 0 ? 0 : atlas_power.percent;
+        int bx = kx - 38, by = y0 + 24, pc = atlas_power.percent < 0 ? 0 : atlas_power.percent;
         uint32_t c = atlas_power.flags & ACPI_CHARGING ? C_ACC : pc < 15 ? C_ERR : C_GTXT;
         dl_frame(bx, by, bx + 22, by + 12, 2, 1, c);
         dl_rect(bx + 22, by + 4, bx + 25, by + 8, 0, c);
         dl_rect(bx + 2, by + 2, bx + 2 + 18 * pc / 100, by + 10, 0, c);
     }
-    int ry = ty + DB_TRAY;                               /* the apps */
+    int ry = y0 + DB_MENU;                               /* the apps */
     for (int k = 0; k < NDB; k++) {
         int y = ry + 4 + k * DB_ROW, run = db_running(k);
-        if (ptr_x >= x0 && ptr_x < x1 && ptr_y >= y && ptr_y < y + DB_ROW) dl_rect(x0 + 6, y, x1 - 6, y + DB_ROW - 2, 10, C_WASH);
+        if (ptr_x >= x0 && ptr_x < x1 && ptr_y >= y && ptr_y < y + DB_ROW) dl_rect(x0 + 6, y, x1 - 6, y + DB_ROW - 2, 14, C_WASH);
         icon(dbapps[k].icon, x0 + 14, y + 7);
         if (dbapps[k].act == A_SIA && panel_unseen()) {   /* an answer not read yet: "new", in the accent */
             int bw = text_sw("new", 3, SSS) + 16;
@@ -760,13 +753,15 @@ static void draw_deskbar(void)
         } else if (run) {                                /* running: bold, a lit dot (and how many terminals) */
             bold(x0 + 50, y + 8, dbapps[k].name, C_GTXT, x1 - 50);
             dl_rect(x1 - 30, y + 14, x1 - 18, y + 26, 6, C_ACC);
+            const char *now = dbapps[k].act == A_SIA && same_n(st, "sia: ", 5) && strcmp(st + 5, "idle") ? st + 5 : "";   /* (what sia is at) */
+            if (now[0]) dl_text(x0 + 100, y + 11, now, strlen(now), SSS, C_GDIM, 0, 0, x1 - 36, SH);
             if (dbapps[k].act == A_TERM) {
                 int nt = 0;
                 for (int t = 0; t < MAXTERM; t++) nt += terms[t].used;
                 char c[4];
                 if (nt > 1) { c[num(c, nt)] = 0; dl_text(x1 - 38 - text_sw(c, strlen(c), SSS), y + 11, c, strlen(c), SSS, C_GDIM, 0, 0, SW, SH); }
             }
-        } else label(x0 + 50, y + 8, dbapps[k].name, 2, C_GDIM);
+        } else label(x0 + 50, y + 8, dbapps[k].name, 2, C_GTXT);
         hitbox(x0 + 6, y, x1 - 6, y + DB_ROW - 2, H_DBAPP, k);
         if (atlas_debug) say("atlas: dbg dbapp %s at %d %d\n", dbapps[k].name, x0 + 120, y + DB_ROW / 2);
     }
@@ -774,7 +769,7 @@ static void draw_deskbar(void)
     for (int k = 0; k < WM_NWS; k++) {
         int cx = x0 + 10 + k * (cw + 8), on = k == wm_workspace();
         char d[2] = { (char)('1' + k), 0 };
-        dl_rect(cx, wy + 6, cx + cw, wy + 40, 8, on ? C_ACC : C_CELL);   /* a cell: its windows, small (the current one amber) */
+        dl_rect(cx, wy + 6, cx + cw, wy + 40, 12, on ? C_ACC : C_CELL);   /* a cell: its windows, small (the current one amber) */
         wm_minimap(k, cx + 22, wy + 11, cx + cw - 5, wy + 35, on ? C_DIM : C_LINE, C_TXT);
         dl_text(cx + 6, wy + 9, d, 1, SSS, on ? C_INK : C_GTXT, 0, 0, SW, SH);
         hitbox(cx, wy + 6, cx + cw, wy + 40, H_DBWS, k);
@@ -813,8 +808,8 @@ static void draw_strip(void)
         h += 46 + (g != last ? 32 : 0); last = g;
     }
     if (nfound > nres) h += 40;
-    for (int k = 3; k >= 1; k--) dl_shade(x0 - 3 * k + 6, y + 3 * k + 4, rx1 + 3 * k - 6, y + h + 4 * k, 16 + 3 * k, 3);   /* (it floats over the desk) */
-    dl_rect(x0, y, rx1, y + h, 16, C_GLASS);
+    dl_soft(x0 + 2, y + 10, rx1 - 2, y + h + 8, 20, 40, 64, x0, y, rx1, y + h, 1);
+    dl_rect(x0, y, rx1, y + h, 20, C_GLASS);
     y += 8; last = 0;
     static const char *grp[5] = { "", "FILES", "APPS", "APPS", "ASK SIA" };
     const char *q = query[0] == '?' ? query + 1 : query;
@@ -864,10 +859,11 @@ static void draw_menu(void)
 {
     if (!mn.on) return;
     int h = menu_h(), y = mn.y + 8;
-    dl_rect(mn.x, mn.y, mn.x + mn.w, mn.y + h, 12, C_GLASS);
+    dl_soft(mn.x + 2, mn.y + 10, mn.x + mn.w - 2, mn.y + h + 8, 20, 40, 64, mn.x, mn.y, mn.x + mn.w, mn.y + h, 1);
+    dl_rect(mn.x, mn.y, mn.x + mn.w, mn.y + h, 20, C_GLASS);
     for (int i = 0; i < mn.n; i++) {
         if (mn.e[i].act == A_SEP) { dl_rect(mn.x + 14, y + MENSEP / 2, mn.x + mn.w - 14, y + MENSEP / 2 + 1, 0, C_LINE); y += MENSEP; continue; }
-        if (i == mn.hover) dl_rect(mn.x + 6, y, mn.x + mn.w - 6, y + MENH, 8, C_BAR);
+        if (i == mn.hover) dl_rect(mn.x + 6, y, mn.x + mn.w - 6, y + MENH, 14, C_BAR);
         if (mn.e[i].icon >= 0) icon(mn.e[i].icon, mn.x + 16, y + 6);
         uint32_t c = mn.e[i].act == A_CLOSE || mn.e[i].act == A_LOGOUT ? C_ERR : C_TXT;
         dl_text(mn.x + 54, y + 7, mn.e[i].label, strlen(mn.e[i].label), SF(2), c, mn.x, y, mn.x + mn.w - 14, y + MENH);
@@ -880,8 +876,9 @@ static void draw_prompt(void)
 {
     if (!pr.on) return;
     int x0 = SW / 2 - 330, y0 = SH / 2 - 120, x1 = SW / 2 + 330, y1 = SH / 2 + 110;
-    dl_rect(x0, y0, x1, y1, 18, C_GLASS);
-    dl_frame(x0, y0, x1, y1, 18, 2, C_ACC);
+    dl_soft(x0 + 4, y0 + 22, x1 - 4, y1 + 20, 20, 70, 120, x0, y0, x1, y1, 0);
+    dl_rect(x0, y0, x1, y1, 20, C_GLASS);
+    dl_frame(x0, y0, x1, y1, 20, 2, C_ACC);
     label(x0 + 30, y0 + 26, pr.title, 2, C_TXT);
     dl_rect(x0 + 30, y0 + 74, x1 - 30, y0 + 124, 10, C_FIELD);
     dl_frame(x0 + 30, y0 + 74, x1 - 30, y0 + 124, 10, 2, C_ACC);
@@ -2004,7 +2001,7 @@ static void mouse(const con_event_t *e)
         int was_in = ox >= DBX && ox < DBX + DBW && oy >= M && oy < M + db_h();
         if (h != mn.hover) { mn.hover = h; redraw_box(mn.x, mn.y, mn.x + mn.w, mn.y + menu_h()); }
         if (in || was_in) {
-            int r = (y - M - DB_MENU - DB_TRAY) / DB_ROW, orr = (oy - M - DB_MENU - DB_TRAY) / DB_ROW;
+            int r = (y - M - DB_MENU) / DB_ROW, orr = (oy - M - DB_MENU) / DB_ROW;
             if (in != was_in || r != orr || (y < M + DB_MENU) != (oy < M + DB_MENU)) redraw_box(DBX, M, DBX + DBW, M + db_h());
         }
     }
@@ -2186,7 +2183,7 @@ int main(int argc, char **argv)
             reply_val(from, 0);
             if (look_apply()) { redraw(); if (mode == SESSION) client_theme(); continue; }   /* (auto: day or night now) */
             if ((mode == GREETER && !first_start) || locked) { redraw(); continue; }   /* (the large clock) */
-            if (mode == SESSION) redraw_box(DBX, M + DB_MENU, DBX + DBW, M + DB_MENU + DB_TRAY);
+            if (mode == SESSION) redraw_box(DBX, M, DBX + DBW, M + DB_MENU + 2 * DB_ROW);
             if (mode == SESSION && wm_top() < 0) { int x0, y0, x1, y1; rest_box(&x0, &y0, &x1, &y1); redraw_box(x0, y0, x1, y1); }   /* (the resting clock) */
             continue;
         }

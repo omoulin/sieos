@@ -19,21 +19,21 @@
  * any zoom, not a picture stretched. The pointer's position comes in as
  * a fraction of the screen, so it lands in the picture's coordinates.
  *
- * The look: glass. The desk is a deep navy lit by five wide glows, all
- * blues (wall_init: worked out at 1/16 of the screen once, then smoothed
+ * The look: calm glass. The desk is a deep navy under two wide, quiet glows
+ * (wall_init: worked out at 1/16 of the screen once, then smoothed
  * to each pixel as it is drawn); at night (draw_night) a darker navy, the
- * glows turned down, and the night palette. Glass (a FROST colour: dl_rect, dl_glass)
+ * glows turned down, and the night palette. Glass (a FROST colour: dl_rect)
  * shows what is drawn behind it, the desk or other windows, blurred and
  * more vivid, its tint laid over it as much as its ALPHA says: clear
  * (the bars, a window's frame), milky (menus, cards) or smoked (a
- * terminal); a light edge, a bright line inside its top. A GLOSS colour
- * (the accent) is solid with that top line. Glass needs what is around it:
- * a strip with glass in it is drawn with GM rows and columns more around
- * it (kept in the strip buffer, not shown), the blur worked out at 1/GQ
- * of the screen's size, and what will be hidden under something opaque
- * drawn later is not drawn. Other programs' windows' insides (dl_client)
- * are marked in the strip (bit 24, unused by colours) so a shadow falling
- * on them darkens them without tinting them.
+ * terminal); one thin light edge, smooth round corners. Glass needs what
+ * is around it: a strip with glass in it is drawn with GM rows and columns
+ * more around it (kept in the strip buffer, not shown), the blur worked
+ * out at 1/GQ of the screen's size, and what will be hidden under something
+ * opaque drawn later is not drawn. A shadow (dl_soft) is wide and soft. A
+ * window's insides are kept in its round corners (dl_clip), and a clear
+ * tab's title takes its ink from what is behind it (dl_ink): dark over
+ * light, white over dark.
  *
  * Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
  */
@@ -56,10 +56,11 @@ static const struct { int scale, w, h; const uint8_t *px; } natives[] = {
 #define GQ 4                        /* glass: what is behind it blurred at 1/GQ of the screen's size, */
 #define GB 7                        /* a tent this many of those wide each way (about 12 pixels' blur), */
 #define GM 40                       /* so how far a glass pixel sees (GQ x (GB + 2), and some): drawn around a strip with glass */
+#define CR 64                       /* the largest round corner (screen pixels) */
 #define MAXP  4096                  /* display list entries (more are dropped) */
 #define ARENA (32 << 10)            /* the display list's text */
 
-enum { P_DESK, P_RECT, P_FRAME, P_TEXT, P_ICON, P_SHADE, P_IMAGE, P_PIC };
+enum { P_DESK, P_RECT, P_FRAME, P_TEXT, P_ICON, P_IMAGE, P_PIC, P_SOFT, P_KEEP, P_BACK, P_INK, P_INKED };
 typedef struct {
     uint8_t type;
     uint16_t r, t, len;
@@ -71,6 +72,11 @@ typedef struct {
     const char *keys;               /* ... the characters of its palette, ... */
     const uint32_t *cols;           /* ... their colours ('.' and ' ': none); an image: its pixels */
 } prim_t;
+
+#define RAW 0x01000000u                /* a strip pixel from another program: shown as it is */
+#define HOLE 0x02000000u               /* ... on the 3D card: not shown, the card's texture is, as much as the six bits
+                                          over this say (63: all of it; less where something darkens it) */
+#define HOLE_ALL (RAW | HOLE | 63u << 26)
 
 static uint32_t *fb;                /* video memory */
 static int card;                    /* the 3D card has the screen (card.c): fb is where the box being drawn goes */
@@ -98,15 +104,15 @@ static int wcols, wrows;
 /* The palettes (the order of PAL_...): day's, and night's, the same glass
  * smoke-tinted, light text on it, the same amber. pal is the one in use. */
 static const uint32_t pal_day[NPAL] = {
-    0x34478f, FROST | ALPHA(23) | 0xf6f8fd, 0xb9c1d6, GLOSS | 0xffc93c, 0x1a2238, 0x4a5470, 0xd9e0f2, 0xfbfcff, 0x1a2238, 0xc8322a,
-    0xbcd0f7, 0x3a4a8c, 0x2a1d00, 0xf3f5fa, 0xffffff, 0x2a3350, 0x8a5200,
-    FROST | ALPHA(7) | 0xffffff, 0xffffff, 0xe2e8f8, ALPHA(7) | 0xffffff, ALPHA(8) | 0xffffff, ALPHA(5) | 0xffffff,
-    FROST | ALPHA(21) | 0x0e1426, 0xc9d1ec, FROST | GLOSS | 0xffc93c };
+    0x2c448c, FROST | ALPHA(28) | 0xf6f8fd, 0xd0d7e8, GLOSS | 0xffc93c, 0x18213d, 0x4c587a, 0xe4e9f4, 0xfbfcff, 0x18213d, 0xc8322a,
+    0xc9dafa, 0x3a4a8c, 0x2a1d00, 0xf4f6fc, 0xffffff, 0x2a3350, 0x8a5200,
+    FROST | ALPHA(5) | 0xffffff, 0xffffff, 0xdbe5ff, ALPHA(7) | 0xffffff, ALPHA(6) | 0xffffff, ALPHA(4) | 0xffffff,
+    FROST | ALPHA(23) | 0x0d132a, 0xd5def5, FROST | GLOSS | 0xffc93c };
 static const uint32_t pal_night[NPAL] = {
-    0x161d36, FROST | ALPHA(25) | 0x1b2135, 0x3b4460, GLOSS | 0xffc93c, 0xe4e8f4, 0x9aa3bf, 0x2d3552, 0x171c2c, 0xd6dcec, 0xff6b5e,
-    0x34477d, 0x222b4d, 0x2a1d00, 0x1c2236, 0x10141f, 0x0a0e1a, 0xffc93c,
-    FROST | ALPHA(12) | 0x0c1122, 0xf0f2f8, 0xa9b2cc, ALPHA(6) | 0xffffff, ALPHA(6) | 0xffffff, ALPHA(4) | 0xffffff,
-    FROST | ALPHA(24) | 0x090c18, 0xc3cbe4, FROST | GLOSS | 0xffc93c };
+    0x161d36, FROST | ALPHA(27) | 0x171d33, 0x333c58, GLOSS | 0xffc93c, 0xe8ecf8, 0xa4adc9, 0x29304a, 0x151a2b, 0xdde3f2, 0xff6b5e,
+    0x34477d, 0x222b4d, 0x2a1d00, 0x1a2035, 0x10141f, 0x0a0e1a, 0xffc93c,
+    FROST | ALPHA(11) | 0x0c1122, 0xf0f2f8, 0xb4bdd8, ALPHA(6) | 0xffffff, ALPHA(5) | 0xffffff, ALPHA(3) | 0xffffff,
+    FROST | ALPHA(24) | 0x090c18, 0xcbd3ea, FROST | GLOSS | 0xffc93c };
 uint32_t pal[NPAL];
 static int night;
 
@@ -119,13 +125,11 @@ static int isqrt(unsigned v)
     return (int)r;
 }
 
-/* The desk's colours: a deep navy under five wide glows, all blues (no
- * rainbow), where (in thousandths of the screen's width and height), how
- * far (in thousandths of its width), each fading evenly to nothing, the
- * last on top. */
+/* The desk's colours: a deep navy under two wide, quiet glows, where (in
+ * thousandths of the screen's width and height), how far (in thousandths of
+ * its width), each fading to nothing, the last on top. */
 static const struct { int x, y, r; uint32_t c, n; } lights[] = {   /* (c by day, n by night) */
-    { 440, 460, 196, 0x7e8ff5, 0x2f3a78 }, { 60, 920, 419, 0x3d52c8, 0x1c2668 }, { 620, 880, 348, 0x2e6fd6, 0x173b7a },
-    { 860, 260, 351, 0x6fa6f5, 0x2a4580 }, { 160, 200, 391, 0x4f74f0, 0x223680 } };
+    { 880, 920, 620, 0x2c6f9e, 0x173b5c }, { 180, 200, 620, 0x3f62c9, 0x22356f } };
 static void wall_init(void)
 {
     wcols = PW / WG + 2; wrows = PH / WG + 2;
@@ -133,12 +137,13 @@ static void wall_init(void)
     wall = malloc((size_t)wcols * wrows * 4);
     for (int j = 0; j < wrows; j++)
         for (int i = 0; i < wcols; i++) {
-            int c[3] = { night ? 0x0b : 0x1c, night ? 0x0f : 0x26, night ? 0x1e : 0x47 };
+            int c[3] = { night ? 0x0b : 0x18, night ? 0x0f : 0x23, night ? 0x1e : 0x4f };
             for (int k = 0; k < (int)(sizeof lights / sizeof *lights); k++) {
                 int dx = i * WG - lights[k].x * PW / 1000, dy = j * WG - lights[k].y * PH / 1000, r = lights[k].r * PW / 1000;
                 int d = isqrt((unsigned)(dx * dx + dy * dy));
                 if (d >= r) continue;
                 int a = 256 - d * 256 / r;
+                a = a * a * (768 - 2 * a) >> 16;        /* (no edge where it begins, no point where it is brightest) */
                 uint32_t lc = night ? lights[k].n : lights[k].c;
                 for (int ch = 0; ch < 3; ch++) c[ch] += (((int)(lc >> (16 - 8 * ch)) & 255) - c[ch]) * a / 256;
             }
@@ -192,7 +197,9 @@ int draw_zoom_get(void) { return Z; }
 
 /* The threads that draw: hands[k]'s buffers (its strip; gq, gh and gv; gacc). */
 #define MAXHANDS 4
-typedef struct { uint32_t *strip, *q; uint64_t *acc; } hands_t;
+typedef struct { uint32_t *strip, *q; uint64_t *acc; uint32_t *keep; } hands_t;   /* keep: pixels under corners (4 of a shape, 4 of a window), or under an ink */
+#define KEEP (16 * CR * CR)
+static __thread uint32_t *keep;
 static hands_t hands[MAXHANDS];
 static int nhands;
 static void hand(void *arg);
@@ -209,11 +216,12 @@ void draw_init(const screen_t *s)
     }
     for (int k = 0; k < nhands; k++) {   /* (again after a change of size; the threads wait meanwhile) */
         hands_t *h = &hands[k];
-        free(h->strip); free(h->q); free(h->acc);
+        free(h->strip); free(h->q); free(h->acc); free(h->keep);
         h->strip = malloc((size_t)PW * (STRIP + 2 * GM) * 4);
         h->q = malloc((size_t)qw * qh * 3 * 4);
         h->acc = malloc((size_t)qw * 3 * 8);
-        if (k && (!h->strip || !h->q || !h->acc)) { free(h->strip); free(h->q); free(h->acc); *h = (hands_t){ 0 }; }   /* (no memory: it rests) */
+        h->keep = malloc(KEEP * 4);
+        if (k && (!h->strip || !h->q || !h->acc || !h->keep)) { free(h->strip); free(h->q); free(h->acc); free(h->keep); *h = (hands_t){ 0 }; }   /* (no memory: it rests) */
     }
     memcpy(pal, night ? pal_night : pal_day, sizeof pal);
     wall_init();
@@ -258,37 +266,69 @@ static void box(int *x0, int *y0, int *x1, int *y1)
     *x0 = a; *y0 = b; *x1 = c; *y1 = d;
 }
 
-void dl_rect(int x0, int y0, int x1, int y1, int r, uint32_t c)
+static int corner(const prim_t *p, int r)                /* r on the screen: at most half the box */
 {
-    box(&x0, &y0, &x1, &y1);
-    prim_t *p = add(P_RECT, x0, y0, x1, y1, c);
-    if (p) p->r = sz(r);
+    int w = (p->x1 - p->x0) / 2, h = (p->y1 - p->y0) / 2;
+    r = sz(r);
+    if (r > w) r = w;
+    if (r > h) r = h;
+    return r < CR ? r : CR;
 }
-
-void dl_glass(int x0, int y0, int x1, int y1, int r, uint32_t c, int hx0, int hy0, int hx1, int hy1)
+void dl_slab(int x0, int y0, int x1, int y1, int r, uint32_t c, int hx0, int hy0, int hx1, int hy1, int square)
 {
     box(&x0, &y0, &x1, &y1);
     prim_t *p = add(P_RECT, x0, y0, x1, y1, c);
     if (!p) return;
-    p->r = sz(r);
+    p->r = (uint16_t)corner(p, r); p->t = (uint16_t)square;
     if (hx1 > hx0 && hy1 > hy0) { box(&hx0, &hy0, &hx1, &hy1); p->cx0 = hx0; p->cy0 = hy0; p->cx1 = hx1; p->cy1 = hy1; }   /* (the hole) */
 }
+void dl_rect(int x0, int y0, int x1, int y1, int r, uint32_t c) { dl_slab(x0, y0, x1, y1, r, c, 0, 0, 0, 0, 0); }
 
-void dl_shade(int x0, int y0, int x1, int y1, int r, int k) { dl_shadow(x0, y0, x1, y1, r, k, 0, 0, 0, 0); }
-void dl_shadow(int x0, int y0, int x1, int y1, int r, int k, int hx0, int hy0, int hx1, int hy1)
+/* A soft shadow round the box, s wide, at its darkest k/256, not where the
+ * hole is (what stands there). Its darkness by the distance from the box's
+ * corner, worked out once a size: two kept (the focused window's, the
+ * others'). */
+static struct { int n, r, k; uint8_t *a; } soft[2];
+void dl_soft(int x0, int y0, int x1, int y1, int r, int s, int k, int hx0, int hy0, int hx1, int hy1, int which)
+{
+    box(&x0, &y0, &x1, &y1); box(&hx0, &hy0, &hx1, &hy1);
+    r = sz(r); s = sz(s);
+    int n = r + s;
+    if (soft[which].n != n || soft[which].r != r || soft[which].k != k) {
+        free(soft[which].a);
+        soft[which].n = 0;
+        if (!(soft[which].a = malloc((size_t)n * n))) return;
+        soft[which].n = n; soft[which].r = r; soft[which].k = k;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                int d = isqrt((unsigned)(x * x + y * y)) - r, l = d < 0 ? s : d > s ? 0 : s - d;
+                soft[which].a[y * n + x] = (uint8_t)(k * l / s * l / s);
+            }
+    }
+    prim_t *p = add(P_SOFT, x0 - s, y0 - s, x1 + s, y1 + s, 0);
+    if (p) { p->t = (uint16_t)which; p->cx0 = hx0; p->cy0 = hy0; p->cx1 = hx1; p->cy1 = hy1; p->r = (uint16_t)r; }
+}
+/* What is drawn between the two stays inside the box's round corners. */
+void dl_clip(int x0, int y0, int x1, int y1, int r, int on)
 {
     box(&x0, &y0, &x1, &y1);
-    prim_t *p = add(P_SHADE, x0, y0, x1, y1, 0);
-    if (!p) return;
-    p->r = sz(r); p->t = k;
-    if (hx1 > hx0 && hy1 > hy0) { box(&hx0, &hy0, &hx1, &hy1); p->cx0 = hx0; p->cy0 = hy0; p->cx1 = hx1; p->cy1 = hy1; }   /* (the hole) */
+    prim_t *p = add(on ? P_KEEP : P_BACK, x0, y0, x1, y1, 0);
+    if (p) p->r = (uint16_t)(sz(r) < CR ? sz(r) : CR);
+}
+
+/* What is drawn (in white) between the two takes its ink from what is
+ * behind it, each pixel: dark over light, white over dark. */
+void dl_ink(int x0, int y0, int x1, int y1, int on)
+{
+    box(&x0, &y0, &x1, &y1);
+    if ((x1 - x0) * (y1 - y0) <= KEEP) add(on ? P_INK : P_INKED, x0, y0, x1, y1, 0);
 }
 
 void dl_frame(int x0, int y0, int x1, int y1, int r, int t, uint32_t c)
 {
     box(&x0, &y0, &x1, &y1);
     prim_t *p = add(P_FRAME, x0, y0, x1, y1, c);
-    if (p) { p->r = sz(r); p->t = t > 0 && sz(t) < 1 ? 1 : sz(t); }
+    if (p) { p->r = (uint16_t)corner(p, r); p->t = t > 0 && sz(t) < 1 ? 1 : sz(t); }
 }
 
 void dl_text(int x, int y, const char *s, int n, int scale, uint32_t c, int cx0, int cy0, int cx1, int cy1)
@@ -316,24 +356,22 @@ void dl_icon(int x, int y, const uint32_t *px, int n)
     if (p) p->cols = px;
 }
 
-#define RAW 0x01000000u                /* a strip pixel from another program: shown as it is */
-#define HOLE 0x02000000u               /* ... on the 3D card: not shown, the card's texture is, as much as the six bits
-                                          over this say (63: all of it; less where something darkens it) */
-#define HOLE_ALL (RAW | HOLE | 63u << 26)
 /* A program's w x h pixels in that box of the screen, which is one smaller at some places (both its edges are rounded): 1:1 all the same. */
 static void exact(int x0, int y0, int *x1, int *y1, int w, int h) { if (*x1 - x0 == w - 1) ++*x1; if (*y1 - y0 == h - 1) ++*y1; }
 void dl_image(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h) { dl_client(x0, y0, x1, y1, px, w, h, 0); }
 void dl_client(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h, int raw)
 {
     box(&x0, &y0, &x1, &y1);
+    int ex = x1, ey = y1;                              /* (shown no further than the box: its round corners) */
     if (raw) exact(x0, y0, &x1, &y1, w, h);
     prim_t *p = add(P_IMAGE, x0, y0, x1, y1, raw ? RAW : 0);
-    if (p) { p->cols = px; p->r = w; p->t = raw == 2; p->scale = (int)(((int64_t)w << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)h << 16) / (y1 - y0)); }
+    if (p) { p->cols = px; p->r = w; p->t = raw == 2; p->scale = (int)(((int64_t)w << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)h << 16) / (y1 - y0)); p->x1 = ex; p->y1 = ey; }
 }
 
 void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, const int *in, int bw, int bh, int top, const uint32_t *small)
 {
     box(&x0, &y0, &x1, &y1);
+    int ex = x1, ey = y1;
     exact(x0, y0, &x1, &y1, bw, bh);
     int w = x1 - x0, h = y1 - y0;
     x1 = x0 + (int)((int64_t)(in[0] + in[2]) * w / bw); x0 += (int)((int64_t)in[0] * w / bw);
@@ -343,6 +381,8 @@ void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, const int *i
     if (!p) return;
     p->c = HOLE_ALL; p->cols = small; p->r = CARD_S;
     p->scale = (int)(((int64_t)CARD_S << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)CARD_S << 16) / (y1 - y0));
+    if (p->x1 > ex) p->x1 = ex;
+    if (p->y1 > ey) p->y1 = ey;
     cardw[cardn++] = (cardw_t){ res, pid, x0, y0, x1, y1, in[2], top ? -in[3] : in[3] };
 }
 
@@ -362,6 +402,36 @@ static int inset(int y, int y0, int y1, int r)
 }
 
 /* Fill [x0, x1) of strip row `row`, clipped to [lo, hi) (see-through: over what is there). */
+/* Round corners, smooth: what is under the four is kept, the shape drawn
+ * square, then each corner's pixels are given back as much of what was
+ * there as the corner leaves free. skip: bits of the corners that stay
+ * square (1 top left, 2 top right, 4 bottom left, 8 bottom right). */
+#define EACH_CORNER(p, r, skip, ya, yb, lo, hi) \
+    for (int c = 0; c < 4; c++) if (!((skip) >> c & 1)) \
+        for (int bx = c & 1 ? (p)->x1 - (r) : (p)->x0, by = c & 2 ? (p)->y1 - (r) : (p)->y0, y = by > (ya) ? by : (ya); y < by + (r) && y < (yb); y++) \
+            for (int x = bx > (lo) ? bx : (lo); x < bx + (r) && x < (hi); x++)
+static void corners_keep(const prim_t *p, uint32_t *to, int r, int skip, int lo, int hi, int ya, int yb)
+{
+    EACH_CORNER(p, r, skip, ya, yb, lo, hi) to[(c * CR + y - by) * CR + x - bx] = strip[(y - org) * PW + x];
+}
+static int corner_d(int r, int c, int x, int y)          /* pixel (x, y) of corner c: how far from its arc's centre, in 1/16 */
+{
+    int dx = c & 1 ? 2 * x + 1 : 2 * (r - x) - 1, dy = c & 2 ? 2 * y + 1 : 2 * (r - y) - 1;
+    return isqrt((unsigned)(64 * (dx * dx + dy * dy)));
+}
+static int part(int v) { return v < 0 ? 0 : v > 16 ? 16 : v; }
+static uint32_t shine(uint32_t v, int l);
+#define EDGE 84                     /* the light on a glass's edge, of 256 */
+static void corners_back(const prim_t *p, const uint32_t *from, int r, int skip, int edge, int lo, int hi, int ya, int yb)
+{
+    EACH_CORNER(p, r, skip, ya, yb, lo, hi) {
+        int d = corner_d(r, c, x - bx, y - by), in = part(16 * r - d + 8);
+        uint32_t *px = &strip[(y - org) * PW + x], was = from[(c * CR + y - by) * CR + x - bx];
+        if (edge && in) { int e = 16 - part(16 * (r - 1) - d + 8); if (e) *px = shine(*px, edge * e / 16); }
+        if (!in) *px = was;
+        else if (in < 16) { if ((*px | was) & (RAW | HOLE)) { if (in < 8) *px = was; } else *px = mix(was, *px, 2 * in); }
+    }
+}
 static void span(int row, int x0, int x1, int lo, int hi, uint32_t c)
 {
     if (x0 < lo) x0 = lo;
@@ -465,22 +535,25 @@ static uint32_t shine(uint32_t v, int l)   /* v lit: l/256 of the way to white *
     return ((v >> 16 & 255) + ((255 - (v >> 16 & 255)) * l >> 8)) << 16 | ((v >> 8 & 255) + ((255 - (v >> 8 & 255)) * l >> 8)) << 8 |
            ((v & 255) + ((255 - (v & 255)) * l >> 8));
 }
-/* Light on a glass or a gloss (filled with its colour first): its edge a
- * little lit, a bright line just inside its top (a gloss: its top row). */
+/* Light on a glass: a thin bright edge, all round (its corners': corners_back);
+ * on a gloss (filled with its colour first), along its top only. */
 static void lit(const prim_t *p, int lo, int hi, int ya, int yb)
 {
-    int fill = !(p->c & (FROST | ALPHA_M)), small = p->y1 - p->y0 < 6 || p->x1 - p->x0 < 6;
+    int fill = !(p->c & (FROST | ALPHA_M)), small = p->y1 - p->y0 < 6 || p->x1 - p->x0 < 6, r = p->r, k = p->t;
+    int a = p->x0 > lo ? p->x0 : lo, b = p->x1 < hi ? p->x1 : hi;
     for (int y = ya; y < yb; y++) {
-        int i = inset(y, p->y0, p->y1, p->r), xl = p->x0 + i, xr = p->x1 - i - 1;
-        int a = xl > lo ? xl : lo, b = xr + 1 < hi ? xr + 1 : hi, dt = y - p->y0;
         uint32_t *d = strip + (y - org) * PW;
         if (fill) for (int x = a; x < b; x++) d[x] = p->c & 0xffffff;
         if (small || a >= b) continue;
-        if (fill) { if (dt == 0) for (int x = a; x < b; x++) d[x] = shine(d[x], 150); continue; }
-        if (dt == 0 || y == p->y1 - 1) { for (int x = a; x < b; x++) d[x] = shine(d[x], 120); continue; }
-        if (dt == 1) for (int x = a + 1; x < b - 1; x++) d[x] = shine(d[x], 170);
-        if (xl >= lo && xl < hi) d[xl] = shine(d[xl], 120);
-        if (xr >= lo && xr < hi && xr != xl) d[xr] = shine(d[xr], 120);
+        int top = y == p->y0, end = y == p->y1 - 1;
+        if (top || (end && !fill)) {
+            int l = k & (top ? 1 : 4) ? p->x0 : p->x0 + r, m = k & (top ? 2 : 8) ? p->x1 : p->x1 - r;
+            for (int x = l > lo ? l : lo; x < m && x < hi; x++) d[x] = shine(d[x], EDGE);
+            continue;
+        }
+        if (fill) continue;
+        int free = y < p->y0 + r ? k : y >= p->y1 - r ? k >> 2 : 3;   /* (its left and right edges in this row: 1, 2) */
+        for (int c = 0; c < 2; c++) { int x = c ? p->x1 - 1 : p->x0; if (free >> c & 1 && x >= lo && x < hi) d[x] = shine(d[x], EDGE); }
     }
 }
 static void glass(const prim_t *p, int sy, int n, int lo, int hi, int ya, int yb)
@@ -513,7 +586,7 @@ static void glass(const prim_t *p, int sy, int n, int lo, int hi, int ya, int yb
     int ba = lo / GQ, bb = (hi - 1) / GQ, ra = sy / GQ, rb = (sy + n - 1) / GQ;   /* (the blocks there are) */
     uint64_t *row = gacc;                            /* (blur's sums: done with) */
     for (int y = ya; y < yb; y++) {
-        int i = inset(y, p->y0, p->y1, p->r), xl = p->x0 + i, xr = p->x1 - i - 1;
+        int xl = p->x0, xr = p->x1 - 1;
         int a = xl > ca ? xl : ca, b = xr + 1 < cb ? xr + 1 : cb, ha = b, hb = b;
         if (a >= b) continue;
         if (hole && y >= p->cy0 && y < p->cy1) { ha = p->cx0 > a ? p->cx0 < b ? p->cx0 : b : a; hb = p->cx1 > ha ? p->cx1 < b ? p->cx1 : b : ha; }
@@ -532,7 +605,7 @@ static void glass(const prim_t *p, int sy, int n, int lo, int hi, int ya, int yb
                 int bl = (int)(u & 255) * (8 - fy) + (int)(w & 255) * fy, m = (rr + gg + bl) * 85 >> 8;
                 rr += (rr - m) * 179 >> 8; gg += (gg - m) * 179 >> 8; bl += (bl - m) * 179 >> 8;   /* (vibrancy: 1.7 times as saturated) */
                 if (p->c & GLOSS) {                      /* (stained: its colour, darker over the dark, paler over the light) */
-                    int l = 180 + (m * 180 >> 11), up = l > 256 ? l - 256 : 0;
+                    int l = 216 + (m * 144 >> 11), up = l > 256 ? l - 256 : 0;
                     if (up) l = 256;
                     rr = ((int)(c >> 16 & 255) * l + (255 - (int)(c >> 16 & 255)) * up) >> 5; gg = ((int)(c >> 8 & 255) * l + (255 - (int)(c >> 8 & 255)) * up) >> 5;
                     bl = ((int)(c & 255) * l + (255 - (int)(c & 255)) * up) >> 5;
@@ -599,43 +672,57 @@ static void raster(const prim_t *p, int sy, int n, int lo, int hi)
             }
         break;
     case P_RECT:
+        if (p->r) corners_keep(p, keep, p->r, p->t, lo, hi, ya, yb);
         if (p->c & FROST) glass(p, sy, n, lo, hi, ya, yb);
         else if (p->c & GLOSS) lit(p, lo, hi, ya, yb);
-        else for (int y = ya; y < yb; y++) { int i = inset(y, p->y0, p->y1, p->r); span(y - org, p->x0 + i, p->x1 - i, lo, hi, p->c & ~(FROST | GLOSS | RAW)); }
+        else for (int y = ya; y < yb; y++) span(y - org, p->x0, p->x1, lo, hi, p->c & ~(FROST | GLOSS | RAW));
+        if (p->r) corners_back(p, keep, p->r, p->t, p->c & FROST || (p->c & GLOSS && p->c & ALPHA_M) ? EDGE : 0, lo, hi, ya, yb);
         break;
-    case P_FRAME: {
-        int r = p->r, t = p->t, ir = r > t ? r - t : 0;
+    case P_KEEP: corners_keep(p, keep + 4 * CR * CR, p->r, 1, lo, hi, ya, yb); break;
+    case P_BACK: corners_back(p, keep + 4 * CR * CR, p->r, 1, 0, lo, hi, ya, yb); break;
+    case P_INK: case P_INKED:
+        for (int y = ya; y < yb; y++)
+            for (int x = p->x0 > lo ? p->x0 : lo; x < p->x1 && x < hi; x++) {
+                uint32_t *d = &strip[(y - org) * PW + x], *was = &keep[(y - p->y0) * (p->x1 - p->x0) + x - p->x0];
+                if (p->type == P_INK) { *was = *d; *d = 0; continue; }
+                uint32_t k = *d & 255, w = *was;
+                int light = (int)((w >> 16 & 255) * 2 + (w >> 8 & 255) * 5 + (w & 255)) > 8 * 150;
+                *d = k ? mix(w, light ? 0x18213d : 0xffffff, (int)(k + 1) >> 3) : w;
+            }
+        break;
+    case P_SOFT: {
+        int n = soft[p->t].n, cx0 = p->x0 + n, cx1 = p->x1 - n, cy0 = p->y0 + n, cy1 = p->y1 - n;   /* (the corners' centres) */
+        int a = p->x0 > lo ? p->x0 : lo, b = p->x1 < hi ? p->x1 : hi;
         for (int y = ya; y < yb; y++) {
-            int i = inset(y, p->y0, p->y1, r);
-            if (y < p->y0 + t || y >= p->y1 - t) { span(y - org, p->x0 + i, p->x1 - i, lo, hi, p->c); continue; }
-            int j = inset(y, p->y0 + t, p->y1 - t, ir);
-            span(y - org, p->x0 + i, p->x0 + t + j, lo, hi, p->c);
-            span(y - org, p->x1 - t - j, p->x1 - i, lo, hi, p->c);
+            int v = y < cy0 ? cy0 - y : y >= cy1 ? y - cy1 + 1 : 0, in = y > p->cy0 && y < p->cy1 - 1, i = in ? inset(y, p->cy0, p->cy1, p->r) + 1 : 0;   /* (not under the window itself) */
+            if (v >= n) continue;
+            const uint8_t *t = soft[p->t].a + v * n;
+            uint32_t *d = strip + (y - org) * PW;
+            for (int x = a; x < b; x++) {
+                if (in && x >= p->cx0 + i && x < p->cx1 - i) { x = p->cx1 - i - 1; continue; }
+                int u = x < cx0 ? cx0 - x : x >= cx1 ? x - cx1 + 1 : 0;
+                uint32_t k = u < n ? t[u] : 0, w = d[x];
+                if (!k) continue;
+                k = 256 - k;
+                d[x] = (((w & 0xff00ff) * k >> 8) & 0xff00ff) | (((w & 0xff00) * k >> 8) & 0xff00) | (w & RAW) |
+                       (w & HOLE ? HOLE | ((w >> 26) * k >> 8) << 26 : 0);
+            }
         }
         break;
     }
-    case P_SHADE:                    /* darken what is already there: 3/4 (k 1), 1/2 (k 2), 7/8 (k 3) or 13/16 (k 4) */
+    case P_FRAME: {
+        int r = p->r, t = p->t, ir = r > t ? r - t : 0;
         for (int y = ya; y < yb; y++) {
-            int i = inset(y, p->y0, p->y1, p->r), a = p->x0 + i > lo ? p->x0 + i : lo, b = p->x1 - i < hi ? p->x1 - i : hi;
-            uint32_t *d = strip + (y - org) * PW;
-            if (cardn) for (int x = a; x < b; x++) {   /* (a texture of the card under it: the card shows less of it) */
-                static const uint8_t part[] = { 16, 12, 8, 14, 13 };
-                uint32_t k = part[p->t < 5 ? p->t : 0], v = d[x];
-                if (p->t == 3 && y >= p->cy0 && y < p->cy1 && x >= p->cx0 && x < p->cx1) continue;
-                d[x] = ((v >> 16 & 255) * k >> 4) << 16 | ((v >> 8 & 255) * k >> 4) << 8 | (v & 255) * k >> 4 | (v & RAW) |
-                       (v & HOLE ? HOLE | ((v >> 26) * k >> 4) << 26 : 0);
-            }
-            else if (p->t == 3) {
-                int ha = b, hb = b;          /* (the hole: what the window covers, skipped) */
-                if (y >= p->cy0 && y < p->cy1 && p->cx1 > p->cx0) { ha = p->cx0 > a ? p->cx0 : a; hb = p->cx1 > ha ? p->cx1 : ha; }
-                for (int x = a; x < ha; x++) d[x] -= d[x] >> 3 & 0x1f1f1f;
-                for (int x = hb; x < b; x++) d[x] -= d[x] >> 3 & 0x1f1f1f;
-            }
-            else if (p->t == 4) for (int x = a; x < b; x++) d[x] -= (d[x] >> 3 & 0x1f1f1f) + (d[x] >> 4 & 0x0f0f0f);
-            else if (p->t == 2) for (int x = a; x < b; x++) d[x] = (d[x] >> 1 & 0x7f7f7f) | (d[x] & RAW);   /* (a program's pixels stay */
-            else for (int x = a; x < b; x++) d[x] -= d[x] >> 2 & 0x3f3f3f;                          /*  its own: darkened, not tinted) */
+            if (y < p->y0 + t || y >= p->y1 - t) { span(y - org, p->x0 + r, p->x1 - r, lo, hi, p->c); continue; }
+            if (y >= p->y0 + r && y < p->y1 - r) for (int x = p->x0; x < p->x1; x = x < p->x1 - t ? p->x1 - t : p->x1) span(y - org, x, x + t, lo, hi, p->c);
+        }
+        EACH_CORNER(p, r, 0, ya, yb, lo, hi) {           /* (a ring, smooth on both sides) */
+            int d = corner_d(r, c, x - bx, y - by), k = part(16 * r - d + 8) - part(16 * ir - d + 8);
+            uint32_t *px = &strip[(y - org) * PW + x];
+            if (k > 0) *px = mix(*px, p->c & 0xffffff, p->c & ALPHA_M ? k * ALPHA_OF(p->c) / 16 : 2 * k);
         }
         break;
+    }
     case P_ICON:                     /* n x n screen pixels, the top byte of each its opacity */
         for (int y = ya; y < yb; y++) {
             const uint32_t *c = p->cols + (y - p->y0) * (p->x1 - p->x0) - p->x0;
@@ -836,7 +923,7 @@ static void hand(void *arg)
 static void strips(int k)
 {
     int x0 = jb.x0, x1 = jb.x1, y1 = jb.y1;
-    strip = hands[k].strip; gacc = hands[k].acc;
+    strip = hands[k].strip; gacc = hands[k].acc; keep = hands[k].keep;
     gq = hands[k].q; gh = gq + (size_t)qw * qh; gv = gh + (size_t)qw * qh;
     for (int i; (i = __atomic_fetch_add(&jb.next, 1, __ATOMIC_RELAXED)) < jb.n;) {
         int sy = jb.y0 + i * STRIP;

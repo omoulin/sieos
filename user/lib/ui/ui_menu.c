@@ -37,7 +37,7 @@ static void item_draw(ui_widget *w)
     char k[16];
     if (w->b) { ui_fill(A, w->x + ui_sc(A, 8), w->y + w->h / 2, w->x + w->w - ui_sc(A, 8), w->y + w->h / 2 + 1, TH->line); return; }
     int on = w->parent && w->parent->value == index_of(w) && !(w->flags & F_OFF);
-    if (on) ui_fill(A, w->x, w->y, w->x + w->w, w->y + w->h, TH->accent);
+    if (on) ui_rrect(A, w->x + ui_sc(A, 5), w->y + 1, w->x + w->w - ui_sc(A, 5), w->y + w->h - 1, ui_sc(A, 10), TH->accent);
     uint32_t fg = w->flags & F_OFF ? TH->dim : on ? TH->ink : TH->text;
     ui_ytext(w, w->text, fg, w->x + ui_sc(A, 20), w->x + w->w);
     key_name(w->a, k);

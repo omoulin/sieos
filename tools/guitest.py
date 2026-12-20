@@ -264,7 +264,7 @@ def term_pid(chan):
 # the desk is a navy lit by soft blue glows, and glass (the Deskbar, the
 # strip, a window's frame, a terminal) shows what is behind it blurred, so
 # both are many colours rather than one.
-ACC, TERMFG = "ffc93c", "c9d1ec"                    # the accent; a terminal's text (on smoked glass)
+ACC, TERMFG = "ffc93c", "d5def5"                    # the accent; a terminal's text (on smoked glass)
 
 def soft(img, box, n=100):
     """The desk (or glass over it) in the box: at least n colours, sampled every 4th pixel."""
@@ -796,7 +796,7 @@ click(*latest("set", "121"))                       # the palette: Night ...
 wait("atlas: look night")
 time.sleep(0.6)
 img = shot("35-night")
-if not has_colour(img, "1c2236", at_least=200) or not has_colour(img, ACC, at_least=50):
+if not has_colour(img, "1a2035", at_least=200) or not has_colour(img, ACC, at_least=50):
     fail("no night palette (Settings' dark panel, the amber accent)")
 send("cat /home/alice/.look")
 expect("night=1")

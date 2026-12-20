@@ -26,7 +26,7 @@ browser's toolbar is made with it; `uidemo` shows every widget.
 - **Sizes** are the desktop's picture pixels, the unit atlas lays out in (a
   button is 42 high), turned into the window's pixels by the desktop's
   zoom: at 200% everything is twice as big and the text is the desktop's
-  proportional font (DejaVu Sans, `user/atlas/sans.c`) drawn twice as
+  proportional font (Inter, `user/atlas/sans.c`) drawn twice as
   large, sharp (HiDPI); at sizes between, the nearest bigger one sampled
   smoothly. Positions the program gets (events,
   `ui_bounds`, canvas pixels) are the window's own pixels.

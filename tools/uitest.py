@@ -121,15 +121,15 @@ def at(name):
     if v is None:
         d.fail(f"uidemo did not say where its {name} is")
     x0, y0, x1, y1 = (int(a) for a in d.last("atlas: dbg window 17 at ").split()[:4])
-    ox, oy = round((x0 + 2) * 0.75), round((y0 + 6) * 0.75)     # (its insides: 2 and 6 in, client.c)
+    ox, oy = round((x0 + 2) * 0.75), round((y0 + 4) * 0.75)     # (its insides: 2 and 4 in, client.c)
     x, y = (int(a) for a in v.split()[:2])
     return ox + x, oy + y
 
 
 img = d.shot("10-uidemo")
 box = d.window(17)
-for rgb, what in ((ACCENT, "the accent (a check box)"), ("d9e0f2", "the buttons' face"),
-                  ("fbfcff", "the ground"), ("1a2238", "the text")):
+for rgb, what in ((ACCENT, "the accent (a check box)"), ("e4e9f4", "the buttons' face"),
+                  ("fbfcff", "the ground"), ("18213d", "the text")):
     if count(img, rgb, box) < 30:
         d.fail(f"uidemo: no {what} ({rgb})")
 print("ok: uidemo drawn in the desktop's colours (its accent, buttons, ground, text)")

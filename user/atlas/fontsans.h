@@ -1,6 +1,6 @@
 /*
  * fontsans.h - The proportional fonts (fontsans.c, tools/mkfontsans.py):
- * DejaVu Sans at the mono fonts' three native sizes, 4-bit coverage, each
+ * Inter (SIL Open Font License 1.1) at the mono fonts' three native sizes, 4-bit coverage, each
  * glyph only where it has ink. Shared by the desktop (draw.c) and the UI
  * toolkit (user/lib/ui).
  *
