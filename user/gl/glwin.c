@@ -34,7 +34,8 @@ static uint32_t *px, *row;
 static int pw, ph;
 static size_t psize;
 static int asked, oncard;                                /* the desktop is on the 3D card too */
-static GLuint tex[2];                             /* (then) the picture shown, and the next one */
+static GLuint tex[2];                             /* (then) the picture shown, and the next one ... */
+static int tw[2], th[2];                          /* ... and their sizes */
 static unsigned shown;
 uint32_t sieos_gl_texture(GLuint id);             /* (Mesa's, mesa.patch) */
 static EGLDisplay dpy;
@@ -81,15 +82,7 @@ static int resize(int w, int h)
     if (!asked++) oncard = !strncmp((const char *)glGetString(GL_RENDERER), "virgl", 5) && !call(ATLAS_WIN_CARD, 0, 0, 0, 0, 0, 0);
     srf = s;
     if (oncard) {
-        GLint was;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
         if (!tex[0]) glGenTextures(2, tex);
-        for (int i = 0; i < 2; i++) {
-            glBindTexture(GL_TEXTURE_2D, tex[i]);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-        }
-        glBindTexture(GL_TEXTURE_2D, (GLuint)was);
         pw = w; ph = h;
         return 0;
     }
@@ -156,6 +149,10 @@ static int card(void)                             /* the picture to the card's s
     GLint was;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
     glBindTexture(GL_TEXTURE_2D, tex[shown ^= 1]);
+    if (tw[shown] != pw || th[shown] != ph) {     /* (only this one: the window shows the other until this is drawn) */
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw[shown] = pw, th[shown] = ph, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+    }
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, pw, ph);
     glBindTexture(GL_TEXTURE_2D, (GLuint)was);
     glFlush();

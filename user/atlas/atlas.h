@@ -65,7 +65,7 @@ void client_key(int w, int k);
 int  client_raw(int w);                                /* 1: it takes the keys themselves (a game) */
 void client_rawkey(int w, int k);
 void client_focus(int w, int in);
-int  client_pointer(int w, int x, int y, int buttons, int wheel);  /* 1: it was over (or held from) its insides */
+int  client_pointer(int w, int over, int x, int y, int buttons, int wheel);  /* 1: it was over (or held from) its insides */
 void client_closed(int w);                            /* the user closed it */
 void client_logout(void);
 void client_theme(void);                              /* the zoom changed: ATW_THEME to each */
@@ -268,11 +268,11 @@ void logo(int x, int y, int scale);
 #define WM_INST 16
 #define WM_NWS 4                                      /* workspaces */
 #define TAB_H 34                                      /* a window's tab */
-#define WM_STRIP TAB_H                                /* the strip at a window's top (title when its tab sank) */
+#define WM_STRIP 6                                    /* the glass over a window's insides: as at its sides (wm.c's RIM and 2) */
 #define WM_BODY_DY (WM_STRIP - 48)                    /* wm_body's y0 from the window's top (insides: TBAR + 8 below it) */
-#define ATLAS_ANIM 103                                /* message: the tabs' animation thread -> atlas */
+#define ATLAS_ANIM 103                                /* message: the ghost's animation thread -> atlas */
 void wm_init(long atlas_port);                        /* starts the animation's thread */
-void wm_tick(void);                                   /* ATLAS_ANIM: the next frame of the tabs that move */
+void wm_tick(void);                                   /* ATLAS_ANIM: the next frame of a window that comes or goes */
 void wm_reset(void);                                  /* logout: no windows */
 void wm_area(int x0, int y0, int x1, int y1);         /* where windows may go */
 void wm_show(int w);                                  /* on the screen, in front (a new one is placed) */
@@ -297,5 +297,5 @@ void wm_draw(int focus, int keys);
 int  wm_state(int w);                                 /* 1 if window w exists */
 void wm_title(int w, char *t, size_t cap);
 int  wm_icon(int w);                                  /* its app's icon (I_...), on its tab */
-void wm_info(int w, char *t, size_t cap);             /* the strip's right side ("terminal 80 x 25") */
+void wm_info(int w, char *t, size_t cap);             /* its tab's small words ("80 x 25") */
 void wm_body(int w, int x0, int y0, int x1, int y1, int keys);

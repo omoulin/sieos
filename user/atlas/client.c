@@ -33,6 +33,8 @@ typedef struct {
     long waiter;                        /* its ATLAS_WIN_EVENT, waiting (0: none) */
     atlas_event_t q[QMAX]; int nq;      /* events not yet taken */
     int buttons, focus, raw;            /* raw: it takes the keys themselves (ATLAS_WIN_RAWKEYS) */
+    struct { uint32_t *px; int w, h; size_t size; uint64_t shm; } next;   /* a buffer of a new size, not drawn yet: until
+                                          it is (its first ATLAS_WIN_DAMAGE), the old one is shown */
 } client_t;
 static client_t cl[ATLAS_WIN_MAX];
 
@@ -40,6 +42,7 @@ static client_t *of(int w) { return w >= W_CLIENT0 && w < W_CLIENT0 + ATLAS_WIN_
 
 static void unmap(client_t *c)
 {
+    if (c->next.px) { sys_munmap(c->next.px, c->next.size, 0); c->next.px = 0; }
     if (c->px) sys_munmap(c->px, c->bsize, 0);
     free(c->small);
     c->small = 0; c->res = 0; c->in[2] = 0; c->px = 0; c->bw = c->bh = 0; c->bsize = 0;
@@ -102,7 +105,7 @@ void client_draw(int w, int x0, int y0, int x1, int y1, int focused)
     (void)focused;
     c->cx0 = x0 + 2; c->cy0 = y0 + 48; c->cx1 = x1 - 2; c->cy1 = y1 - 2;
     int z = draw_zoom_get();                          /* (its pixels are the screen's: the picture is zoomed) */
-    int iw = (int)(((int64_t)c->cx1 * z >> 16) - ((int64_t)c->cx0 * z >> 16)), ih = (int)(((int64_t)c->cy1 * z >> 16) - ((int64_t)c->cy0 * z >> 16));
+    int iw = (int)(((int64_t)(c->cx1 - c->cx0) * z + 65535) >> 16), ih = (int)(((int64_t)(c->cy1 - c->cy0) * z + 65535) >> 16);   /* (wherever it is: moved, it keeps its size) */
     if (iw < 1 || ih < 1) return;
     if (iw != c->sw || ih != c->sh) { c->sw = iw; c->sh = ih; post(c, ATW_SIZE, atlas_zoom_get(), iw, ih, 0); }
     hitbox(c->cx0, c->cy0, c->cx1, c->cy1, H_CLIENT, w);
@@ -131,13 +134,13 @@ void client_focus(int w, int in)
 }
 
 /* The pointer over its insides (x, y on the screen): moves, buttons, the
- * wheel. -> 1 if it was over them (or a button is still held from there). */
-int client_pointer(int w, int x, int y, int buttons, int wheel)
+ * wheel. over: nothing else is there (the grip, a menu). -> 1 if it was
+ * its own (or a button is still held from there). */
+int client_pointer(int w, int over, int x, int y, int buttons, int wheel)
 {
     client_t *c = of(w);
     if (!c) return 0;
-    int in = x >= c->cx0 && x < c->cx1 && y >= c->cy0 && y < c->cy1;
-    if (!in && !c->buttons) return 0;
+    if (!over && !c->buttons) return 0;
     if (!alive(c)) return 1;
     c->buttons = buttons;
     if (c->nq && c->q[c->nq - 1].type == ATW_POINTER && !c->q[c->nq - 1].wheel && !wheel &&
@@ -163,6 +166,26 @@ void client_closed(int w)               /* the user closed it */
 void client_theme(void) { for (int i = 0; i < ATLAS_WIN_MAX; i++) if (cl[i].used) post(&cl[i], ATW_THEME, draw_night_get() ? ATLAS_LOOK_NIGHT : ATLAS_LOOK_FROST, 0, 0, 0); }
 
 void client_logout(void) { for (int i = 0; i < ATLAS_WIN_MAX; i++) if (cl[i].used) gone(&cl[i]); }
+
+/* Its picture has a new size: its insides shown, and its tab, which says it. */
+static void all_new(client_t *c, int first)
+{
+    if (first) atlas_client_show(-1);
+    else if (atlas_client_visible(W_CLIENT0 + (int)(c - cl))) redraw_box(c->cx0 - 8, c->cy0 - TAB_H - 12, c->cx1 + 2, c->cy1 + 2);
+}
+static int take_next(client_t *c)       /* the new buffer is drawn: shown from now on -> there was one */
+{
+    if (!c->next.px) return 0;
+    void *old = c->px;
+    size_t on = c->bsize;
+    if (!c->in[2]) c->res = 0;
+    c->px = c->next.px; c->bw = c->next.w; c->bh = c->next.h; c->bsize = c->next.size; c->shm = c->next.shm;
+    c->next.px = 0;
+    atlas_rebuild();                    /* (the pointer's moves draw from the last list: it named the old pixels) */
+    if (old) sys_munmap(old, on, 0);
+    all_new(c, !old);
+    return 1;
+}
 
 /* A message on port "atlas" (ATLAS_WIN_...). uid: the user logged in (-1: none). */
 void client_msg(long from, msg_t *m, const char *data, int uid)
@@ -214,15 +237,12 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         size_t size = ((size_t)w * h * 4 + 4095) & ~(size_t)4095;
         void *p = w > 0 && h > 0 ? sys_shm_map(m->w[2], 0, PROT_READ) : 0;
         if (!p || (long)p < 0) { r = -EINVAL; break; }
-        void *old = c->px;
-        size_t on = c->bsize;
-        if (!c->in[2]) c->res = 0;
-        c->px = p; c->bw = w; c->bh = h; c->bsize = size; c->shm = m->w[2];
-        atlas_rebuild();                               /* (the pointer's moves draw from the last list: it named the old pixels) */
-        if (old) sys_munmap(old, on, 0);
+        if (c->next.px) sys_munmap(c->next.px, c->next.size, 0);
+        c->next = (typeof(c->next)){ p, w, h, size, m->w[2] };
         break;
     }
     case ATLAS_WIN_DAMAGE: {
+        if (take_next(c)) break;
         const atlas_rect_t *a = (const atlas_rect_t *)data;
         int n = (int)(m->rlen / sizeof *a);
         int z = draw_zoom_get();                       /* (its rectangles: screen pixels; redraw_box: the picture's) */
@@ -251,17 +271,19 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         if (!card_on()) { r = -ENOSYS; break; }
         if (!m->w[2]) break;
         if (!w || !h) { r = -EINVAL; break; }
+        take_next(c);
         const int32_t *at = (const int32_t *)data;
         int part = m->rlen == 12;
         if (part && (!c->px || at[0] < 0 || at[1] < 0 || w > c->bw - at[0] || h > c->bh - at[1])) { r = -EINVAL; break; }
         if (!c->res || (part ? w != c->in[2] || h != c->in[3] || at[0] != c->in[0] || at[1] != c->in[1] || (at[2] == 1) != c->top
                              : c->in[2] || w != c->bw || h != c->bh)) {   /* (its first, or a new place: a hole made for it) */
+            int first = !c->bw;
             if (!part) unmap(c);
             if (!c->small && !(c->small = malloc(CARD_S * CARD_S * 4))) { r = -ENOMEM; break; }
             c->res = (uint32_t)m->w[2]; c->small_t = 0; c->top = part && at[2] == 1;
             if (part) { c->in[0] = at[0]; c->in[1] = at[1]; c->in[2] = w; c->in[3] = h; } else { c->bw = w; c->bh = h; }
             atlas_rebuild();
-            if (atlas_client_visible(W_CLIENT0 + (int)(c - cl))) redraw_box(c->cx0, c->cy0, c->cx1, c->cy1);
+            all_new(c, first);
             break;
         }
         while (i < cardn && (cardw[i].res != c->res || cardw[i].pid != c->pid)) i++;

@@ -432,7 +432,7 @@ int wm_icon(int w) { return win_icon(w); }
 static void draw_term_body(int ti, int x0, int y0, int x1, int y1, int f);
 int wm_state(int w) { return win_used(w); }
 void wm_title(int w, char *t, size_t cap) { win_title(w, t, cap); }
-void wm_info(int w, char *t, size_t cap)                 /* the strip's right side, its tab up */
+void wm_info(int w, char *t, size_t cap)                 /* after the title, on the focused window's tab */
 {
     t[0] = 0;
     if (w >= W_CLIENT0) { client_info(w, t, cap); return; }
@@ -1915,12 +1915,12 @@ static void mouse(const con_event_t *e)
         present_pointer(ox, oy, x, y);
         return;
     }
-    if (mode == SESSION && !drag_on && !mn.on && !pr.on) {   /* another program's window: its own input */
+    if (mode == SESSION && drag == D_NONE && !mn.on && !pr.on) {   /* another program's window: its own input (not a drag's, begun on its tab) */
         int i = hit_at(x, y), w = i >= 0 && hit[i].kind == H_CLIENT ? hit[i].arg : focus;
         if (w >= W_CLIENT0) {
             int wh = m_rev ? -(int16_t)e->code : (int16_t)e->code;
             if ((b & ~was) && w != focus) { focus_win(w); redraw(); }
-            if (client_pointer(w, x, y, b, wh)) { dl_pointer(x, y); present_pointer(ox, oy, x, y); return; }
+            if (client_pointer(w, i >= 0 && hit[i].kind == H_CLIENT, x, y, b, wh)) { dl_pointer(x, y); present_pointer(ox, oy, x, y); return; }
         }
     }
     if (e->code && mode == SESSION) {                    /* the wheel */
@@ -2148,7 +2148,7 @@ int main(int argc, char **argv)
             reply_val(from, 0);
             continue;
         }
-        if (m.pid == self && m.w[0] == ATLAS_ANIM) {     /* the next frame of the tabs that move */
+        if (m.pid == self && m.w[0] == ATLAS_ANIM) {     /* the next frame of a window that comes or goes */
             reply_val(from, 0);
             if (mode == SESSION) wm_tick();
             continue;

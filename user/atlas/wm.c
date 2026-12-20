@@ -2,22 +2,20 @@
  * wm.c - The desktop's windows (docs/desktop.md): the BeOS way of doing
  * it, in SIEOS's colours.
  *
- *   ┌─────────────────────┐
- *   │ ▣ Terminal 2   □  x │  the tab: as wide as its title, on the window's
- *   ├─────────────────────┴──────┐  top left: the app's icon, the title; □ zooms
- *   │ (title when sunk)   80 x 25 │  (the whole desk, again: back), x closes; drag it to move,
- *   │  the window (glass)         │  double-click it to minimize, right-click
- *   │                        ⟋⟋⟋ │  for the window's menu. The grip (or an
- *   └────────────────────────────┘  edge) resizes.
+ *   ┌──────────────────────────────┐
+ *   │ ▣ Terminal 2  80 x 25   □  x │  the tab: as wide as its title, on the window's
+ *   ├──────────────────────────────┴──┐  top left: the app's icon, the title, a word more; □ zooms
+ *   │                                 │  (the whole desk, again: back), x closes; drag it to move,
+ *   │  the window (glass)             │  double-click it to minimize, right-click
+ *   │                            ⟋⟋⟋ │  for the window's menu. The grip (or an
+ *   └─────────────────────────────────┘  edge) resizes.
  *
- * The focused window's tab rises out of its frame (220 ms, a slight
- * overshoot), in the accent colour; the others' sink back into it (170 ms),
- * leaving their title in the strip at the window's top. The tab is drawn
- * before the window's glass, so only what rose above the frame shows. A
- * window opened, minimized or brought back shows where it comes from or
- * goes: a ghost of it (a pane of light, its outline) flies between its box
- * and its app's row on the Deskbar (200 ms, easing out). A thread ticks
- * every 16 ms only while a tab or a ghost moves.
+ * Every window has its tab up: the focused one's in the accent colour, the
+ * others' of clear glass. The glass around a window is thin, the same on
+ * its four sides. A window opened, minimized or brought back shows where it
+ * comes from or goes: a ghost of it (a pane of light, its outline) flies
+ * between its box and its app's row on the Deskbar (200 ms, easing out). A
+ * thread ticks every 16 ms only while a ghost moves.
  *
  * A window may go past the screen's bottom and sides; its tab never leaves
  * the screen (past the left side, the tab slides to stay on it). Each
@@ -34,47 +32,33 @@
 #define BOX 20                           /* the tab's close and zoom boxes */
 #define TAB_L 44                         /* the tab: its icon, before the title */
 #define TAB_R (16 + BOX + 8 + BOX + 12)  /* ... zoom and close, after it */
-#define RIM 10                           /* the glass around a window's sides and bottom */
+#define RIM 4                            /* the glass around a window's sides and bottom (WM_STRIP: its top, and 2 of its box) */
+#define ROUND 9                          /* its corners */
 #define MARGIN 32                        /* what its rim and shadow reach beyond it */
 
 typedef struct {
     int known, ws, min, max;             /* placed once; its workspace; minimized; zoomed */
     int x0, y0, x1, y1;                  /* its box (the tab is above it) */
     int rx0, ry0, rx1, ry1;              /* zoomed: the box to go back to */
-    int r_from, r_to;                    /* the tab: rising (to TAB_H) or sinking (to 0) ... */
-    uint64_t r_t0;                       /* ... since then (0: at rest) */
-    int was;                             /* moved at the last tick: one more redraw */
 } wwin_t;
 static wwin_t ww[WM_MAX];
 static int z[WM_MAX], nz;                /* the stacking order, back to front */
 static int cws;                          /* the workspace on the screen */
 static int AX0, AY0, AX1, AY1;           /* where new and zoomed windows go */
-static int focused = -1;                 /* whose tab is up */
+static int focused = -1;                 /* whose tab is in the accent colour */
 static struct { int on, w, mask, px, py, b[4]; } dg;   /* a move (mask 0) or a resize */
 static long port, anim_tid;
 static volatile int ticking;
 static struct { int on, a[4], b[4], dirty[4]; uint64_t t0; } gh;   /* the ghost: from box a to b; every place it was drawn
                                                        since the last tick (a redraw elsewhere may not have shown it) */
 
-/* ---- The tab's animation: progress 0..1024, eased; a thread that ticks
- * (ATLAS_ANIM) only while a tab moves. */
+/* ---- The ghost's animation: progress 0..1024; a thread that ticks
+ * (ATLAS_ANIM) only while it moves. */
 static int prog(uint64_t t0, int ms)
 {
     if (!t0) return 1024;
     uint64_t e = (sys_clock() - t0) / 1000000;
     return e >= (uint64_t)ms ? 1024 : (int)(e * 1024 / ms);
-}
-static int ease_in(int p) { return (int)((int64_t)p * p * p >> 20); }
-static int back_out(int p)                       /* past the end a little, then back */
-{
-    int64_t t = p - 1024;
-    return 1024 + (int)((2253 * t * t * t >> 30) + (1229 * t * t >> 20));
-}
-static int rise(wwin_t *v)                       /* how far the tab is out of the frame now */
-{
-    int up = v->r_to > v->r_from, p = prog(v->r_t0, up ? 220 : 170);
-    if (p >= 1024) { v->r_t0 = 0; return v->r_to; }
-    return v->r_from + (v->r_to - v->r_from) * (up ? back_out(p) : ease_in(p)) / 1024;
 }
 static void anim_thread(void *arg)
 {
@@ -110,11 +94,18 @@ static int ghost_now(int *r)                    /* where it is now -> 0 once it 
 }
 
 /* ---- Boxes. */
+static int tab_more(int w, char *t, size_t cap)   /* what the focused window's says after its title, small -> its width */
+{
+    t[0] = 0;
+    if (w == focused) wm_info(w, t, cap);
+    int n = t[0] ? text_sw(t, strlen(t), SSS) + 14 : 0;
+    return n < 240 ? n : 240;
+}
 static int tab_w(int w)                  /* the tab: its icon, its title, the two boxes */
 {
-    char t[64];
+    char t[64], more[64];
     wm_title(w, t, sizeof t);
-    int n = TAB_L + tws(t, 2) + TAB_R, room = ww[w].x1 - ww[w].x0;
+    int n = TAB_L + tws(t, 2) + tab_more(w, more, sizeof more) + TAB_R, room = ww[w].x1 - ww[w].x0;
     return n < room ? n : room;
 }
 static int tab_x(int w) { return ww[w].x0 < RIM ? 0 : ww[w].x0 - RIM; }   /* (at the glass's left edge; past the screen's left side: it slides) */
@@ -186,7 +177,6 @@ static void place(int w)
         v->x1 = v->x0 + ww_; v->y1 = v->y0 + hh;
     }
     v->known = 1; v->min = v->max = 0; v->ws = cws;
-    v->r_from = v->r_to = 0; v->r_t0 = 0;
     clamp(w);
 }
 
@@ -331,24 +321,25 @@ static void box(int x, int y, int zoom, uint32_t c, int kind, int arg, int live)
 static void draw_one(int w, int f, int keys)
 {
     wwin_t *v = &ww[w];
-    int x0 = v->x0, y0 = v->y0, x1 = v->x1, y1 = v->y1, t = tab_w(w), tx = tab_x(w), r = rise(v);
-    char title[64];
+    int x0 = v->x0, y0 = v->y0, x1 = v->x1, y1 = v->y1, t = tab_w(w), tx = tab_x(w), ty = y0 - TAB_H;
+    char title[64], more[64];
     wm_title(w, title, sizeof title);
-    int n = strlen(title), up = r >= TAB_H / 2;          /* (half out: it is the tab; else the strip) */
-    /* the tab, before the glass: only what rose above the frame shows */
-    if (r > 0) {
-        int ty = y0 - r;
-        if (tx == x0 - RIM) dl_rect(tx, y0, tx + RIM, y0 + 18, 0, C_ACC);   /* (one straight edge, down behind the glass's round corner) */
-        dl_rect(tx, ty, tx + t, y0 + 12, 10, C_ACC);
-        if (up) hitbox(tx, ty, tx + t, y0, H_WTAB, w);    /* (before its boxes: they win) */
-        int cx = tx + t - 12 - BOX, zx = cx - 8 - BOX;   /* (close at the end, zoom before it) */
-        icon_ink(wm_icon(w), tx + 14, ty + 5, 2, 0);
-        dl_text(tx + TAB_L, ty + 6, title, n, SF(2), C_INK, tx + TAB_L - 2, ty, zx - 12, y0);
-        dl_text(tx + TAB_L + 1, ty + 6, title, n, SF(2), C_INK, tx + TAB_L - 2, ty, zx - 12, y0);   /* (bold) */
-        box(cx, ty + 7, 0, C_INK, H_WMBTN, w * 4 + 2, up);
-        if (zx >= tx + TAB_L) box(zx, ty + 7, 1, C_INK, H_WMBTN, w * 4 + 1, up);
-    }
-    if (atlas_debug) {                                   /* (where they are once risen) */
+    int n = strlen(title), k = tab_more(w, more, sizeof more);
+    /* the tab, before the window's glass */
+    uint32_t ink = f ? C_INK : C_GTXT;
+    int cx = tx + t - 12 - BOX, zx = cx - 8 - BOX, me = zx - 12 - k;   /* (close at the end, zoom before it; more: from me) */
+    if (f) {
+        if (tx == x0 - RIM) dl_rect(tx, y0, tx + RIM, y0 + ROUND, 0, C_ACC);   /* (one straight edge, down behind the glass's round corner) */
+        dl_rect(tx, ty, tx + t, y0 + 12, ROUND, C_ACC);
+    } else dl_glass(tx, ty, tx + t, y0 + 12, ROUND, C_CLEAR, 0, 0, 0, 0);
+    hitbox(tx, ty, tx + t, y0, H_WTAB, w);               /* (before its boxes: they win) */
+    icon_ink(wm_icon(w), tx + 14, ty + 5, 2, !f);
+    dl_text(tx + TAB_L, ty + 6, title, n, SF(2), ink, tx + TAB_L - 2, ty, me, y0);
+    if (f) dl_text(tx + TAB_L + 1, ty + 6, title, n, SF(2), ink, tx + TAB_L - 2, ty, me, y0);   /* (bold) */
+    if (k && me > tx + TAB_L) dl_text(me + 14, ty + 9, more, strlen(more), SSS, ink, me, ty, zx - 8, y0);
+    box(cx, ty + 7, 0, ink, H_WMBTN, w * 4 + 2, 1);
+    if (zx >= tx + TAB_L) box(zx, ty + 7, 1, ink, H_WMBTN, w * 4 + 1, 1);
+    if (atlas_debug) {
         say("atlas: dbg wtab %s at %d %d\n", title, tx + TAB_L + tws(title, 2) / 2, y0 - TAB_H / 2);
         say("atlas: dbg wclose %d at %d %d\n", w, tx + t - 12 - BOX / 2, y0 - TAB_H + 7 + BOX / 2);
         say("atlas: dbg wzoom %d at %d %d\n", w, tx + t - 12 - BOX - 8 - BOX / 2, y0 - TAB_H + 7 + BOX / 2);
@@ -356,30 +347,16 @@ static void draw_one(int w, int f, int keys)
     /* its shadow, soft: steps a little wider each, below its glass (within damage()'s MARGIN); the
        focused window's deeper (five steps, further down): it stands above the others */
     for (int k = f ? 5 : 3; k >= 1; k--)
-        dl_shadow(x0 - RIM - 3 * k + 3, y0 + (f ? 3 : 2) * k + 3, x1 + RIM + 3 * k - 3, y1 + RIM + 4 * k, 18 + 3 * k, 3, x0 - RIM + 6, y0, x1 + RIM - 6, y1 + RIM - 6);
-    /* the window: a slab of clear glass, its strip at the top and a rim at
-       its sides and bottom, curving in under its top corners; its ground
-       under the insides (the glass is not worked out there: they cover it).
+        dl_shadow(x0 - RIM - 3 * k + 3, y0 + (f ? 3 : 2) * k + 3, x1 + RIM + 3 * k - 3, y1 + RIM + 4 * k, ROUND + 3 * k, 3, x0 - RIM + 3, y0, x1 + RIM - 3, y1 + RIM - 3);
+    /* the window: a slab of clear glass, of which a thin rim shows; its
+       ground under the insides (the glass is not worked out there: they cover it).
        A terminal: no ground, its insides are glass too (smoked: atlas.c) */
-    if (w < W_CLIENT0 - 9) dl_glass(x0 - RIM, y0, x1 + RIM, y1 + RIM, 18, C_CLEAR, x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2);
-    else {
-        dl_glass(x0 - RIM, y0, x1 + RIM, y1 + RIM, 18, C_CLEAR, x0, y0 + WM_STRIP, x1, y1 - 12);
-        dl_rect(x0, y0 + WM_STRIP, x1, y1 - 12, 0, C_PANEL);
-        dl_rect(x0, y1 - 24, x1, y1, 12, C_PANEL);
-    }
-    if (r > 0) dl_rect(tx + 2, y0, tx + t - 2, y0 + 2, 0, C_ACC);   /* (the tab joins it) */
+    dl_glass(x0 - RIM, y0, x1 + RIM, y1 + RIM, ROUND, C_CLEAR, x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2);
+    if (w >= W_CLIENT0 - 9) dl_rect(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, 0, C_PANEL);
+    if (f) dl_rect(tx + 2, y0, tx + t - 2, y0 + 2, 0, C_ACC);   /* (the tab joins it) */
     hitbox(x0, y0, x1, y1, H_WIN, w);
-    if (!up) {                                           /* sunk: the title in the strip, a handle to move it */
-        dl_text((x0 < 0 ? 0 : x0) + 22, y0 + 6, title, n, SF(2), C_GTXT, x0 + 2, y0, x1 - 20, y0 + WM_STRIP);
-        hitbox(x0 + 8, y0 + 3, x1 - 8, y0 + WM_STRIP, H_WTAB, w);
-    } else {                                             /* up: the strip says more */
-        char info[64];
-        wm_info(w, info, sizeof info);
-        int k = strlen(info);
-        if (k) dl_text(x1 - 22 - text_sw(info, k, SSS), y0 + 8, info, k, SSS, C_GTXT, x0 + 20, y0, x1 - 20, y0 + WM_STRIP);
-    }
     wm_body(w, x0, y0 + WM_BODY_DY, x1, y1, keys);
-    if (!f && w < W_CLIENT0) dl_shade(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, 10, 4);   /* (behind: its insides dimmed by 3/16, the focused one stands
+    if (!f && w < W_CLIENT0) dl_shade(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, 0, 4);   /* (behind: its insides dimmed by 3/16, the focused one stands
                                                          out; another program's insides stay as it drew them) */
     /* the grip: three short diagonals in the bottom-right corner */
     for (int i = 0; i < 3; i++)
@@ -400,18 +377,7 @@ static void draw_one(int w, int f, int keys)
 void wm_draw(int focus, int keys)
 {
     for (int w = 0; w < WM_MAX; w++) if (ww[w].known && !wm_state(w)) wm_gone(w);   /* (closed by atlas) */
-    if (focus != focused) {                              /* the old tab sinks, the new one rises */
-        if (focused >= 0 && focused < WM_MAX && ww[focused].known) {
-            wwin_t *o = &ww[focused];
-            o->r_from = rise(o); o->r_to = 0; o->r_t0 = sys_clock();
-        }
-        if (focus >= 0 && focus < WM_MAX && ww[focus].known) {
-            wwin_t *u = &ww[focus];
-            u->r_from = rise(u); u->r_to = TAB_H; u->r_t0 = sys_clock();
-        }
-        focused = focus;
-        kick();
-    }
+    focused = focus;
     for (int i = 0; i < nz; i++) {
         if (!shown(z[i])) continue;
         wwin_t *v = &ww[z[i]];
@@ -436,20 +402,10 @@ void wm_draw(int focus, int keys)
     }
 }
 
-/* ATLAS_ANIM: the next frame of the tabs that move (only around their
- * strip); the ticks stop when all rest. */
+/* ATLAS_ANIM: the next frame of the ghost; the ticks stop when it arrived. */
 void wm_tick(void)
 {
     int any = 0;
-    for (int w = 0; w < WM_MAX; w++) {
-        wwin_t *v = &ww[w];
-        if (!v->known || (!v->r_t0 && !v->was)) continue;
-        int moving = v->r_t0 != 0;
-        if (shown(w)) redraw_box(tab_x(w) - 4, v->y0 - TAB_H - 12, v->x1 + 4, v->y0 + WM_STRIP + 2);
-        if (moving) rise(v);                             /* (ends it when its time is up) */
-        v->was = moving;
-        any |= moving;
-    }
     if (gh.on) {                                         /* the ghost: where it was and where it goes now */
         int r[4], live = ghost_now(r), d[4];
         d[0] = r[0] < gh.dirty[0] ? r[0] : gh.dirty[0]; d[1] = r[1] < gh.dirty[1] ? r[1] : gh.dirty[1];

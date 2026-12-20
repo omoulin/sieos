@@ -143,7 +143,7 @@ def place():
     k = full.rfind(f"atlas: dbg window {w} at ".encode())
     if k < 0: fail("no place logged for the window")
     x0, y0 = map(int, full[k:].split(b" at ", 1)[1].split()[:2])
-    origin = (x0 + 2, y0 + 34)
+    origin = (x0 + 2, y0 + 6)
 def to_pic(ax, ay): return origin[0] + ax / ZOOM, origin[1] + ay / ZOOM
 def click(ax, ay, n=1, which="left"):
     move(*to_pic(ax, ay))

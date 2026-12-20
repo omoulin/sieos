@@ -8,7 +8,8 @@
  * the resources (textures, buffers), so none can touch another's, and
  * move pixels. The screen is atlas's if it asks (G3_SCREEN): its picture is
  * a texture too (PIC), drawn over the programs' windows into what is shown
- * (OUT), in a context of ours: each a rectangle of four corners (VERTS).
+ * (OUT, copied to SHOWN, the screen, once whole), in a context of ours:
+ * each a rectangle of four corners (VERTS).
  *
  * One queue, one command at a time: a request in memory the card reads
  * (DMA), a reply in memory it writes. Every resource has the same piece of
@@ -35,7 +36,7 @@ enum { D_NEXT = 1, D_WRITE = 2 };
 #define NRES 8192                                /* resources of all of them */
 #define PAGE 4096u
 #define OURS (NCTX + 1)                          /* our context, and its resources: */
-enum { OUT = NRES + 1, PIC, VERTS, SMALL };
+enum { OUT = NRES + 1, PIC, VERTS, SHOWN, SMALL };
 
 typedef struct { uint32_t type, flags; uint64_t fence; uint32_t ctx, ring; } hdr_t;
 typedef struct { uint64_t addr; uint32_t len; uint16_t flags, next; } desc_t;
@@ -175,7 +176,7 @@ static void word(uint32_t v) { if (ncmd < (int)(PAGE / 4) - 16) cmd[2 + ncmd++] 
 static void words(const uint32_t *v, int n) { while (n-- > 0) word(*v++); }
 #define CMD(op, obj, ...) do { const uint32_t v_[] = { __VA_ARGS__ }; \
         word((uint32_t)(op) | (uint32_t)(obj) << 8 | (uint32_t)(sizeof v_ / 4) << 16); words(v_, (int)(sizeof v_ / 4)); } while (0)
-enum { C_CREATE = 1, C_BIND, C_DESTROY, C_VIEWPORT, C_TARGET, C_VERTS, C_DRAW = 8, C_WRITE, C_VIEWS, C_CLIP = 15, C_BLIT, C_SAMPLER = 18, C_SHADER = 31 };
+enum { C_CREATE = 1, C_BIND, C_DESTROY, C_VIEWPORT, C_TARGET, C_VERTS, C_DRAW = 8, C_WRITE, C_VIEWS, C_CONST = 12, C_CLIP = 15, C_BLIT, C_COPY, C_SAMPLER, C_SHADER = 31 };
 enum { O_BLEND = 1, O_RASTER, O_DSA, O_SHADER, O_LAYOUT, O_VIEW, O_SAMPLER, O_SURFACE };
 enum { H_PLAIN = 1, H_OVER, H_RASTER, H_DSA, H_VS, H_FS, H_LAYOUT, H_OUT, H_PIC, H_SHARP, H_SMOOTH, H_WIN };   /* (our objects) */
 
@@ -210,13 +211,14 @@ static long pipeline(void)                       /* all that stays the same from
     CMD(C_CREATE, O_BLEND, H_OVER, 0, 0, 1 | 1 << 4 | 0x13 << 9 | 1 << 17 | 0x13 << 22 | 15u << 27, 0, 0, 0, 0, 0, 0, 0);   /* (s + d (1 - s's A)) */
     CMD(C_CREATE, O_RASTER, H_RASTER, 1 << 1 | 1 << 14 | 1 << 29, one, 0, 0, one, 0, 0, 0);   /* (clipped to C_CLIP) */
     CMD(C_CREATE, O_DSA, H_DSA, 0, 0, 0, 0);
-    CMD(C_CREATE, O_LAYOUT, H_LAYOUT, 0, 0, 0, 31);       /* (a corner: four floats, where and which point of the texture) */
+    CMD(C_CREATE, O_LAYOUT, H_LAYOUT, 0, 0, 0, 31);       /* (a corner: four floats) */
     CMD(C_CREATE, O_SURFACE, H_OUT, OUT, 1, 0, 0);
     view(H_PIC, PIC, 1);
     sampler(H_SHARP, 0);
     sampler(H_SMOOTH, 1);
-    shader(H_VS, 0, "VERT\nDCL IN[0]\nDCL OUT[0], POSITION\nDCL OUT[1], GENERIC[0]\nIMM[0] FLT32 { 0.0, 1.0, 0.0, 0.0 }\n"
-                    "MOV OUT[0].xy, IN[0].xyxy\nMOV OUT[0].zw, IMM[0].xxxy\nMOV OUT[1], IN[0].zwzw\nEND\n");
+    shader(H_VS, 0, "VERT\nDCL IN[0]\nDCL OUT[0], POSITION\nDCL OUT[1], GENERIC[0]\nDCL CONST[0][0..1]\nIMM[0] FLT32 { 0.0, 1.0, 0.0, 0.0 }\n"
+                    "MAD OUT[0].xy, IN[0].xyxy, CONST[0][0].zwzw, CONST[0][0].xyxy\nMOV OUT[0].zw, IMM[0].xxxy\n"
+                    "MAD OUT[1], IN[0].xyxy, CONST[0][1].zwzw, CONST[0][1].xyxy\nEND\n");
     shader(H_FS, 1, "FRAG\nDCL IN[0], GENERIC[0], LINEAR\nDCL OUT[0], COLOR\nDCL SAMP[0]\nDCL SVIEW[0], 2D, FLOAT\n"
                     "TEX OUT[0], IN[0], SAMP[0], 2D\nEND\n");
     CMD(C_BIND, O_RASTER, H_RASTER);
@@ -224,22 +226,22 @@ static long pipeline(void)                       /* all that stays the same from
     CMD(C_BIND, O_LAYOUT, H_LAYOUT);
     CMD(C_TARGET, 0, 1, 0, H_OUT);
     CMD(C_VIEWPORT, 0, 0, ratio(scr_w, 2), ratio(scr_h, 2), half, ratio(scr_w, 2), ratio(scr_h, 2), half);
+    CMD(C_WRITE, 0, VERTS, 0, 0, 0, 0, 0, 0, 0, 64, 1, 1, 0, 0, 0, 0, one, 0, 0, 0, 0, one, 0, 0, one, one, 0, 0);   /* (four corners) */
     CMD(C_VERTS, 0, 16, 0, VERTS);
     return cmds_send();
 }
-static void corners(uint32_t *v, const int32_t *d, int flip)   /* box d of the screen, all of a texture in it */
+static void put_at(const int32_t *d, int flip)   /* what draw() fills: box d of the screen, all of a texture in it. Sent as
+                                                  * constants, in order with the draws: a vertex buffer is written at once, under
+                                                  * draws that still wait (a piece of the screen went undrawn) */
 {
-    for (int i = 0; i < 4; i++, v += 4) {
-        int x = i & 1 ? d[2] : d[0], y = i & 2 ? d[3] : d[1];
-        v[0] = ratio(2 * x - scr_w, scr_w); v[1] = ratio(2 * y - scr_h, scr_h);
-        v[2] = i & 1 ? ratio(1, 1) : 0; v[3] = !(i & 2) == !!flip ? ratio(1, 1) : 0;
-    }
+    CMD(C_CONST, 0, 0, 0, ratio(2 * d[0] - scr_w, scr_w), ratio(2 * d[1] - scr_h, scr_h), ratio(2 * (d[2] - d[0]), scr_w), ratio(2 * (d[3] - d[1]), scr_h),
+        0, flip ? ratio(1, 1) : 0, ratio(1, 1), ratio(flip ? -1 : 1, 1));
 }
-static void draw(uint32_t tex, int i, int smooth)   /* rectangle i, that texture in it */
+static void draw(uint32_t tex, int smooth)        /* that texture where put_at said */
 {
     CMD(C_VIEWS, 0, 1, 0, tex);
     CMD(C_SAMPLER, 0, 1, 0, smooth ? H_SMOOTH : H_SHARP);
-    CMD(C_DRAW, 0, (uint32_t)i * 4, 4, 5, 0, 1, 0, 0, 0, 0, 0, ~0u, 0);
+    CMD(C_DRAW, 0, 0, 4, 5, 0, 1, 0, 0, 0, 0, 0, ~0u, 0);
 }
 
 static void screen_end(void)
@@ -261,12 +263,13 @@ static long screen(int pid, int w, int h)
     memcpy(q + 2, "sieos", 5);
     if (send(18)) return -EIO;
     scr_pid = pid; scr_w = w; scr_h = h;
-    long e = own(OUT, 1u << 18 | 8 | 2, w, h);     /* (shown, drawn into) */
+    long e = own(SHOWN, 1u << 18 | 8 | 2, w, h);
+    if (!e) e = own(OUT, 8 | 2, w, h);
     if (!e) e = own(PIC, 8 | 2, w, h);
-    if (!e) e = own(VERTS, 1 << 4, 1024, 0);
+    if (!e) e = own(VERTS, 1 << 4, 64, 0);
     if (!e) e = pipeline();
     if (e) { screen_end(); return e; }
-    scanout(OUT, SCANOUT);
+    scanout(SHOWN, SCANOUT);
     return 0;
 }
 
@@ -283,6 +286,8 @@ static int clip(const int32_t *a, const int32_t *b, int32_t *c)   /* what a and 
 }
 static long show(const uint8_t *in, uint64_t len)
 {
+    static int32_t dirty[4];
+    static int more;                             /* (a box before this one waits to be shown with it) */
     g3_show_t s;
     if (len < sizeof s) return -EINVAL;
     memcpy(&s, in, sizeof s);
@@ -300,33 +305,33 @@ static long show(const uint8_t *in, uint64_t len)
     /* each a rectangle, clipped to the box: the windows, then the picture over them (its first row the top
      * one, theirs the lowest) */
     const int32_t all[4] = { 0, 0, scr_w, scr_h };
-    uint32_t v[16 * (G3_WINS + 1)];
     int32_t box[4] = { s.x0, s.y0, s.x1, s.y1 }, c[4];
     int n = 0, which[G3_WINS];
     for (uint32_t i = 0; i < s.nwin; i++)
         if (s.win[i].w > 0 && s.win[i].h && clip(&s.win[i].x0, box, c) && lend(s.win[i].res, s.win[i].pid)) {
-            corners(v + 16 * n, &s.win[i].x0, s.win[i].h > 0);
             which[n++] = (int)i;
         }
-    corners(v + 16 * n, all, 0);
     cmds();
-    word(C_WRITE | (11 + 16 * (uint32_t)(n + 1)) << 16);
-    const uint32_t at[] = { VERTS, 0, 0, 0, 0, 0, 0, 0, 64 * (uint32_t)(n + 1), 1, 1 };
-    words(at, 11);
-    words(v, 16 * (n + 1));
     CMD(C_CLIP, 0, 0, (uint32_t)box[0] | (uint32_t)box[1] << 16, (uint32_t)box[2] | (uint32_t)box[3] << 16);
     CMD(C_BIND, O_BLEND, H_PLAIN);
     for (int i = 0; i < n; i++) {
         uint32_t r = s.win[which[i]].res;
         const int32_t *d = &s.win[which[i]].x0;
         view(H_WIN, r, res_fmt[r - 1]);
-        draw(H_WIN, i, d[2] - d[0] != s.win[which[i]].w || d[3] - d[1] != (s.win[which[i]].h < 0 ? -s.win[which[i]].h : s.win[which[i]].h));
+        put_at(d, s.win[which[i]].h > 0);
+        draw(H_WIN, d[2] - d[0] != s.win[which[i]].w || d[3] - d[1] != (s.win[which[i]].h < 0 ? -s.win[which[i]].h : s.win[which[i]].h));
         CMD(C_DESTROY, O_VIEW, H_WIN);
     }
     if (n) CMD(C_BIND, O_BLEND, H_OVER);
-    draw(H_PIC, n, 0);
+    put_at(all, 0);
+    draw(H_PIC, 0);
+    /* what changed goes to the screen once it is whole: the PC may look at any moment */
+    for (int i = 0; i < 2; i++) { if (!more || box[i] < dirty[i]) dirty[i] = box[i]; if (!more || box[i + 2] > dirty[i + 2]) dirty[i + 2] = box[i + 2]; }
+    more = !!(s.flags & G3_MORE);
+    if (!more) CMD(C_COPY, 0, SHOWN, 0, (uint32_t)dirty[0], (uint32_t)dirty[1], 0, OUT, 0, (uint32_t)dirty[0], (uint32_t)dirty[1], 0,
+                    (uint32_t)(dirty[2] - dirty[0]), (uint32_t)(dirty[3] - dirty[1]), 1);
     long e = cmds_send();
-    if (!e && !(s.flags & G3_MORE)) scanout(OUT, FLUSH);
+    if (!e && !more) scanout(SHOWN, FLUSH);
     return e;
 }
 static long shrunk(uint32_t r, int pid, int w, int h, int top)   /* its pixels at pix -> their size */

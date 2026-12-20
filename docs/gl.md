@@ -101,7 +101,8 @@ picture stays on the card: `glwin_swap` copies it to one of two textures
 and gives atlas its number (`ATLAS_WIN_CARD`); atlas leaves a hole in its
 picture there, and `vgpu` has the card draw the windows, then the picture
 over them, so a menu or a shadow over an OpenGL window is as over any
-other. (Glass over one shows it blurred as it was when the glass was last
+other. The card draws out of sight and copies what changed to the screen
+once it is whole: the PC's window may look at any moment. (Glass over one shows it blurred as it was when the glass was last
 drawn.) Only atlas, as root, may do this, and only with textures of the
 program whose window it is. A program may lend
 a texture to another, whose window it is in (`G3_LEND`), and a texture may

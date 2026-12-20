@@ -323,10 +323,13 @@ void dl_pixmap(int x, int y, const char *const *rows, int w, int h, const char *
 #define HOLE 0x02000000u               /* ... on the 3D card: not shown, the card's texture is, as much as the six bits
                                           over this say (63: all of it; less where something darkens it) */
 #define HOLE_ALL (RAW | HOLE | 63u << 26)
+/* A program's w x h pixels in that box of the screen, which is one smaller at some places (both its edges are rounded): 1:1 all the same. */
+static void exact(int x0, int y0, int *x1, int *y1, int w, int h) { if (*x1 - x0 == w - 1) ++*x1; if (*y1 - y0 == h - 1) ++*y1; }
 void dl_image(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h) { dl_client(x0, y0, x1, y1, px, w, h, 0); }
 void dl_client(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h, int raw)
 {
     box(&x0, &y0, &x1, &y1);
+    if (raw) exact(x0, y0, &x1, &y1, w, h);
     prim_t *p = add(P_IMAGE, x0, y0, x1, y1, raw ? RAW : 0);
     if (p) { p->cols = px; p->r = w; p->t = raw == 2; p->scale = (int)(((int64_t)w << 16) / (x1 - x0)); p->c2 = (uint32_t)(((int64_t)h << 16) / (y1 - y0)); }
 }
@@ -334,6 +337,7 @@ void dl_client(int x0, int y0, int x1, int y1, const uint32_t *px, int w, int h,
 void dl_card(int x0, int y0, int x1, int y1, uint32_t res, int pid, const int *in, int bw, int bh, int top, const uint32_t *small)
 {
     box(&x0, &y0, &x1, &y1);
+    exact(x0, y0, &x1, &y1, bw, bh);
     int w = x1 - x0, h = y1 - y0;
     x1 = x0 + (int)((int64_t)(in[0] + in[2]) * w / bw); x0 += (int)((int64_t)in[0] * w / bw);
     y1 = y0 + (int)((int64_t)(in[1] + in[3]) * h / bh); y0 += (int)((int64_t)in[1] * h / bh);

@@ -13,6 +13,7 @@
  *                     a pixel (0x00RRGGBB, as a uint32_t), rows one after the
  *                     other -> 0. Atlas maps it; the program may close its
  *                     hold. A new buffer replaces the last (after ATW_SIZE)
+ *                     once its first ATLAS_WIN_DAMAGE says it is drawn
  *   ATLAS_WIN_DAMAGE  w[1] = window, sbuf = atlas_rect_t[]: what changed
  *                     -> 0 once it is on the screen (pace frames by it)
  *   ATLAS_WIN_EVENT   w[1] = window, rbuf <- atlas_event_t[]: waits for

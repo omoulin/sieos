@@ -27,25 +27,21 @@ a shelf.)
 
 - **The tab** sits on the window's top left, its left edge in line with the
   glass frame's, as wide as its title: the
-  app's icon (its outline), the title in bold, then zoom (a square) and
-  close (a plain x) together at the right end. The
-  focused window's tab **rises** out of its frame in the accent colour
-  (220 ms, a slight overshoot); when another window takes the focus, it
-  **sinks** back in (170 ms) and the title stays, dim, in the strip at
-  the window's top (drag the strip to move a window that has no tab up).
+  app's icon (its outline), the title, then zoom (a square) and
+  close (a plain x) together at the right end. Every window has its tab
+  up: the focused one's in the accent colour, its title in bold with a
+  word more after it in the small size (a terminal's size, whether a file
+  is saved, the folder in Files); the others' of clear glass.
   A window opened, minimized or brought back shows where it comes from
   or goes: a **ghost** of it, a pane of light and its outline, flies
   between its box and its app's row on the Deskbar (the menu's row for
-  the others) in 200 ms, easing out.
-  With the tab up, the strip's right side says more (a terminal's size,
-  whether a file is saved, the folder in Files). A thread ticks every
-  16 ms only while a tab moves; nothing redraws at rest. **x** closes,
-  **□** zooms (the whole desk; again: back). The strip's right side is in
-  the small size. Drag the tab to move the
+  the others) in 200 ms, easing out. A thread ticks every
+  16 ms only while a ghost moves; nothing redraws at rest. **x** closes,
+  **□** zooms (the whole desk; again: back). Drag the tab to move the
   window; **double-click** it to minimize; right-click it for the window's
   menu: *Minimize*, *Zoom*, *Send to workspace N*, *Close*.
-- **Depth:** each window sits in a **rim of glass** (10 pixels at its
-  sides and bottom, curving in under its top corners) and casts a soft
+- **Depth:** each window sits in a thin **rim of glass**, the same on its
+  four sides (4 to 6 pixels), and casts a soft
   shadow below it (three shades, a little wider each, no blur; the
   focused window five, further down: it stands above the others); the
   insides of every window but the focused one are dimmed by 3/16
@@ -244,8 +240,8 @@ screen when the screen is set up (8.5 thousand points at 1920 x 1080,
 33 KiB) and smoothed to each pixel as it is drawn. Glass shows what is
 **behind** it, the desk or another window, blurred (about 12 pixels)
 and 1.7 times as vivid, its tint laid over it by an alpha: **clear**
-glass (a fifth white: the sia strip, the Deskbar, a window's frame and
-strip), with white text and white icons on it; **milky** glass (menus,
+glass (a fifth white: the sia strip, the Deskbar, a window's frame, the tabs
+of the windows behind), with white text and white icons on it; **milky** glass (menus,
 the strip's results, cards), with dark text; **smoked** glass (a
 terminal's insides), with light text. Each has a light edge and a bright
 line just inside its top; the accent is solid amber with that line (the

@@ -84,7 +84,7 @@ if not MEASURE:
     at, why = patches(img, (x0, y0, x1, y1))
     if not at:
         d.fail(f"uipatch's pixels are not as it drew them: {why}")
-    tab = (x0 - 6, y0 - 40, x1 + 6, at[1] - 1)      # its tab, the strip above its insides, the frame's top
+    tab = (x0 - 6, y0 - 40, x1 + 6, at[1] - 1)      # its tab, the frame's top
     if count(img, ACCENT, tab, 1) < 20:
         d.fail(f"the window's tab does not have the look's accent ({ACCENT})")
     print(f"ok: uipatch's 10 patches exact (64000 pixels), its tab in the look's accent ({ACCENT})")
@@ -114,7 +114,7 @@ def at(name):
     if v is None:
         d.fail(f"uidemo did not say where its {name} is")
     x0, y0, x1, y1 = (int(a) for a in d.last("atlas: dbg window 17 at ").split()[:4])
-    ox, oy = round((x0 + 2) * 0.75), round((y0 + 34) * 0.75)    # (its insides: 2 and 34 in, client.c)
+    ox, oy = round((x0 + 2) * 0.75), round((y0 + 6) * 0.75)     # (its insides: 2 and 6 in, client.c)
     x, y = (int(a) for a in v.split()[:2])
     return ox + x, oy + y
 
