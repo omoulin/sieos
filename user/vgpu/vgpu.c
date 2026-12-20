@@ -24,6 +24,7 @@
  */
 #include "mk.h"
 #include "virtio.h"
+#include "pci.h"
 #include "mk/gpu3d.h"
 
 #define VIRTIO_GPU 16
@@ -99,6 +100,9 @@ static long send(int words) { return ask(req_pa, (uint32_t)(sizeof(hdr_t) + 4 * 
 static int setup(void)
 {
     if (vdev_find(&dev, VIRTIO_GPU)) return -1;
+    pci_t p;                                      /* its interrupt off at the card: it raises its line when QEMU's window */
+    for (int k = 0; !pci_scan(&p, 0, (0x1040 + VIRTIO_GPU) << 16 | 0x1AF4, ~0u, k); k++)   /* changes size, whatever the queue */
+        pci_cfgw(&p, 4, (pci_cfg(&p, 4) & 0xFFFF) | 1 << 10);   /* says, and who shares the line (the sound) would be called for ever */
     vdev_status(&dev, 0);
     vdev_status(&dev, VS_ACK | VS_DRIVER);
     if (!(vdev_features(&dev) & F_VIRGL)) { say("vgpu: the card has no 3D (QEMU: -device virtio-gpu-gl-pci)\n"); return -1; }

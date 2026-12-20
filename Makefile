@@ -396,7 +396,8 @@ CARD3D   = $(if $(GPU3D),$(CARD3D_$(ARCH)))
 # (Only here: the tests have their own, or none.)
 QEMU_AUDIO = $(shell $(firstword $(QEMU)) -audiodev help 2>/dev/null)
 SOUND   ?= $(firstword $(foreach s,pipewire:pipewire-0 pa:pulse/native,$(if $(filter $(word 1,$(subst :, ,$(s))),$(QEMU_AUDIO)),$(if $(wildcard $(XDG_RUNTIME_DIR)/$(word 2,$(subst :, ,$(s)))),$(word 1,$(subst :, ,$(s)))))) $(filter alsa,$(QEMU_AUDIO)))
-SOUNDCARD = $(if $(SOUND),-audiodev $(SOUND)$(,)id=snd -device intel-hda -device hda-duplex$(,)audiodev=snd)
+# use-timer=off: the sound goes at the host's pace; by QEMU's own timer, 43 ms were lost each time drawing its window made that late.
+SOUNDCARD = $(if $(SOUND),-audiodev $(SOUND)$(,)id=snd -device intel-hda -device hda-duplex$(,)audiodev=snd$(,)use-timer=off)
 run: all model
 	$(QEMU) $(CARD3D) $(SCREEN) $(SOUNDCARD) -display $(WINDOW)$(if $(GPU3D),$(,)gl=on) $(SERIAL)
 # run-nox: no screen at all (no display card): the first start happens on this terminal

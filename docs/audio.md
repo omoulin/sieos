@@ -236,6 +236,10 @@ backend: a WAV file of exactly 2 s.
 `make run` gives QEMU a sound card heard on the host: through PipeWire or
 PulseAudio, whichever runs, else ALSA. `make run SOUND=` is without one,
 `SOUND=NAME` takes another of `qemu-system-x86_64 -audiodev help`.
+The card has `use-timer=off`: by its own timer (QEMU's default) it dropped
+43 ms, about once a second, each time drawing the window made the timer late.
+(Both measured by recording what PipeWire was given against the song: now
+none, with the 3D card too, a window being dragged.)
 
 `make hdmi-test` (part of `audio-test`; `tests/hdmi/test.c`, on the
 host): QEMU has no HDMI codec, so `codec.c` runs against the laptop's
