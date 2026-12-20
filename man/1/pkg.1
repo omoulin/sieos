@@ -37,7 +37,9 @@ A package by its name, from the repository; or from a
 (a path with a /, or a name ending in .pkg); or from an http:// or https://
 .IR url .
 What it would overwrite must come from a package. If anything is wrong,
-what it had written is removed.
+what it had written is removed. A package that replaces another
+(model-large, the larger model of the assistant, replaces model) removes it
+once it is installed; installing the other one goes back.
 .TP
 .B upgrade
 Every installed package the repository has a newer version of, or only

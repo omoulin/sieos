@@ -118,8 +118,7 @@ static const char *conf_get(const char *conf, const char *key, char *buf, size_t
     return 0;
 }
 
-/* No model set, or not on the disk: the first .gguf file in /models (a
- * Raspberry Pi's card carries a smaller model than a PC's disk). -> 0 */
+/* No model set, or not on the disk: the first .gguf file in /models. -> 0 */
 static int any_model(char *path, size_t cap)
 {
     long h = fs_open("/models", FS_RDONLY | FS_DIRECTORY, 0);
@@ -145,8 +144,11 @@ static int l_init(sia_backend_t *b, const char *conf)
 {
     (void)b;
     char path[FS_PATH], v[32];
-    if (!conf_get(conf, "model", path, sizeof path)) strlcpy(path, "/models/smollm2-360m-instruct-q8_0.gguf", sizeof path);
     siefs_stat_t st;
+    if (!conf_get(conf, "model", path, sizeof path)) {     /* the package model-large's if it is there, else model's */
+        strlcpy(path, "/models/smollm2-1.7b-instruct-q4_k_m.gguf", sizeof path);
+        if (fs_stat(path, &st, 0) < 0) strlcpy(path, "/models/smollm2-360m-instruct-q8_0.gguf", sizeof path);
+    }
     if (fs_stat(path, &st, 0) < 0 && (any_model(path, sizeof path) || fs_stat(path, &st, 0) < 0)) return -ENOENT;
     if ((model_fd = fs_open(path, FS_RDONLY, 0)) < 0) return -ENOENT;
     mk_info_t in;

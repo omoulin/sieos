@@ -331,11 +331,13 @@ $(B)/disk.img: $(B)/rootfs.stamp $(B)/host/mkfs.siefs $(B)/host/siefs $(PKGFILES
 	    cd ../.. && touch $@; \
 	fi
 # The default model for sia (models/, docs/llm.md), the same on every image, goes
-# in /models once (386 MB: copied only if missing). MODEL= picks another file of models/.
+# in /models once (386 MB: copied only if missing, and not if the package model-large,
+# which replaces it, is installed). MODEL= picks another file of models/.
 MODEL   ?= smollm2-360m-instruct-q8_0.gguf
 model: $(B)/disk.img
 	@if [ ! -f models/$(MODEL) ]; then echo "model: models/$(MODEL) is missing (docs/llm.md says where to get it)"; \
-	elif ! { $(DISK_ALONE); $(B)/host/siefs $(B)/disk.img stat /models/$(MODEL) >/dev/null 2>&1; }; then \
+	elif ! { $(DISK_ALONE); $(B)/host/siefs $(B)/disk.img stat /models/$(MODEL) >/dev/null 2>&1 || \
+	         $(B)/host/siefs $(B)/disk.img stat /etc/pkg/model-large >/dev/null 2>&1; }; then \
 	    free=$$($(B)/host/siefs $(B)/disk.img df 2>&1 | sed -n 's/.*KiB, \([0-9]*\) free,.*/\1/p'); \
 	    if [ $$(( $${free:-0} * 4096 )) -lt $$(( $$(wc -c < models/$(MODEL)) + 16777216 )) ]; then \
 	        echo "model: $(B)/disk.img is too small for models/$(MODEL) (it was made with an older, smaller DISK size)."; \
@@ -1062,6 +1064,12 @@ $(PKGDIR)/model.name: FORCE
 $(PKGDIR)/model.pkg: models/$(PKGMODEL) $(PKGDIR)/model.name tools/pkg.py
 	@mkdir -p $(@D)
 	$(PKG) build $@ model $(PKGVER) --summary "The assistant's language model" --dir /models --file models/$(PKGMODEL) /models/$(PKGMODEL) 644
+# model-large: a larger model, optional (on no image): it replaces the package model
+MODELBIG := smollm2-1.7b-instruct-q4_k_m.gguf
+$(PKGDIR)/model-large.pkg: models/$(MODELBIG) tools/pkg.py
+	@mkdir -p $(@D)
+	$(PKG) build $@ model-large $(PKGVER) --summary "A larger language model for the assistant (1.7B), in place of model" --replaces model \
+	    --dir /models --file $< /models/$(MODELBIG) 644
 include user/doom/doom.mk
 include user/gl/gl.mk
 include user/music/music.mk
@@ -1087,8 +1095,9 @@ images-check:
 # repo: the packages published in repo/ARCH with their index, both architectures:
 # the folder to put on the web server as https://www.sieos.org/repo, where
 # pkg search, install NAME and upgrade look. Unchanged packages keep their
-# version. REPOPKGS: which (doom, gl, music and web too once they are built; what is in repo/ stays)
-REPOPKGS ?= python scriptures songs $(if $(wildcard $(B)/doom/doom),doom) $(if $(wildcard $(B)/gl/gldemo),gl) $(if $(wildcard $(B)/music/music),music) $(if $(wildcard $(WB)/web),web)
+# version. REPOPKGS: which (doom, gl, music and web too once they are built,
+# model-large if its model is in models/: its file, 1 GB, is for the web server, not git; what is in repo/ stays)
+REPOPKGS ?= python scriptures songs $(if $(wildcard $(B)/doom/doom),doom) $(if $(wildcard $(B)/gl/gldemo),gl) $(if $(wildcard $(B)/music/music),music) $(if $(wildcard $(WB)/web),web) $(if $(wildcard models/$(MODELBIG)),model-large)
 repo:
 	$(MAKE) ARCH=x86_64 repo-arch
 	$(MAKE) ARCH=arm64 repo-arch

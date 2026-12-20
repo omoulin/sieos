@@ -6,7 +6,7 @@ one the index names refused, nothing left; pkg install NAME, the program
 runs; installed again: already the newest; a newer version published:
 search says so; an upgrade that is damaged, then one cut short: the old
 version still runs; pkg upgrade; nothing more to upgrade; a damaged index;
-pkg remove; the songs (a large package) installed and removed. As alice: search works, install is refused.
+pkg remove; a package that replaces another, and back; the songs (a large package) installed and removed. As alice: search works, install is refused.
 Usage: repotest.py <cpus> <disk image> <repo/ARCH> <qemu command line...> (make repo-test)
 
 Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
@@ -24,7 +24,9 @@ cmdline = [a.replace(image, copy) if a.startswith("file=") else a for a in cmdli
 tmp = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, tmp, True)
 www = os.path.join(tmp, "repo", arch)
-shutil.copytree(src, www)
+shutil.copytree(src, www, ignore=shutil.ignore_patterns("model-large-*"))
+for f in glob.glob(os.path.join(os.path.abspath(src), "model-large-*")):      # (1 GB, only read: not copied)
+    os.symlink(f, os.path.join(www, os.path.basename(f)))
 index = os.path.join(www, "packages.txt")
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -138,6 +140,26 @@ ok("an index cut short: refused", "cut short" in r, r)
 open(index, "wb").write(good)
 r = run("pkg remove python")
 ok("pkg remove", "python removed" in r and "no packages" in run("pkg list"), r)
+# a package that replaces another, as model-large does model: only once it is whole; and back
+for n, rep in (("small", []), ("big", ["small"])):
+    t = os.path.join(tmp, n)
+    open(t, "wb").write(os.urandom(200000))          # (cut in half: in the data, not the manifest)
+    hostpkg.build(t + ".pkg", n, "1", ["/models"], [(t, f"/models/{n}.gguf", "644")], [], n, rep)
+subprocess.run([sys.executable, hostpkg.__file__, "repo", www, os.path.join(tmp, "small.pkg"), os.path.join(tmp, "big.pkg")],
+               check=True, stdout=subprocess.DEVNULL)
+run("pkg install small")
+big = os.path.join(www, "big-1.pkg")
+good = damage(big, True)
+r = run("pkg install big")
+ok("a replacement cut short: the one it replaces stays", "not installed" in r and "small " in run("pkg list") and "big.gguf" not in (l := run("ls /models")) and "small.gguf" in l, r)
+open(big, "wb").write(good)
+r = run("pkg install big")
+ok("pkg install big: it replaces small", "small removed: big replaces it" in r and "small " not in run("pkg list")
+   and "small.gguf" not in (l := run("ls /models")) and "big.gguf" in l, r)
+r = run("pkg install small")
+ok("pkg install small: back to it", "big removed: small replaces it" in r and "big " not in run("pkg list")
+   and "big.gguf" not in (l := run("ls /models")) and "small.gguf" in l, r)
+run("pkg remove small")
 r = run("pkg install songs")
 ok("the songs: installed", "installed:" in r and "adagio-oboe.mp3" in run("ls /lib/music/songs"), r)
 r = run("pkg remove songs")

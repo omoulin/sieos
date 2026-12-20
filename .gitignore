@@ -3,5 +3,7 @@ build/
 build-*/
 *.gguf
 gmon.out
+# over GitHub's 100 MB a file: only on the web server (docs/packages.md)
+repo/*/model-large-*.pkg
 .hosttools/
 __pycache__/

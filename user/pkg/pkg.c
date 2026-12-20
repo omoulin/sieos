@@ -8,7 +8,9 @@
  *   pkg install NAME       install a package from the repository
  *   pkg install FILE|URL   ... or from a file, or http(s)://...:
  *                          each file's SHA-256 checked against the manifest;
- *                          what it replaces of an older version goes first
+ *                          what it replaces of an older version goes first;
+ *                          another package it stands in for ("replaces NAME":
+ *                          model-large, model) goes once it is installed
  *   pkg upgrade [NAME]     the installed packages (or one) that the
  *                          repository has a newer version of
  *   pkg remove NAME        remove exactly what it installed
@@ -239,6 +241,60 @@ static int remove(const char *name, int quiet)
     return 0;
 }
 
+static int says(const char *m, const char *key, const char *val)   /* has it the line "key val"? */
+{
+    char want[300];
+    size_t n = strlcpy(want, key, sizeof want);
+    want[n++] = ' ';
+    n += strlcpy(want + n, val, sizeof want - n);
+    for (const char *l = m, *e; (e = strchr(l, '\n')); l = e + 1)
+        if ((size_t)(e - l) == n && !memcmp(l, want, n)) return 1;
+    return 0;
+}
+
+/* name (its record: rec) is installed: the packages it replaces go, and those
+ * that replaced it (model over model-large: the small one is wanted again). */
+static void replace(const char *rec, const char *name)
+{
+    static char buf[4096];
+    char o[256], path[300];
+    int again = 1;
+    while (again) {                                 /* (the folder read anew after each one removed) */
+        long h = fs_open(REC, FS_RDONLY | FS_DIRECTORY, 0), n;
+        uint64_t cs = 0, ino;
+        int type;
+        again = 0;
+        while (h >= 0 && !again && (n = fs_readdir(h, &cs, buf, sizeof buf)) > 0)
+            for (const char *p = buf; !again && fs_dirent(&p, buf + n, &ino, &type, o); ) {
+                if (type != 8 || !strcmp(o, name)) continue;
+                strlcpy(path, REC, sizeof path); strlcpy(path + sizeof REC - 1, o, sizeof path - sizeof REC + 1);
+                char *m = slurp(path);
+                again = m && (says(rec, "replaces", o) || says(m, "replaces", name)) && !remove(o, 1);
+                free(m);
+            }
+        if (h >= 0) fs_close(h);
+        if (again) say("pkg: %s removed: %s replaces it\n", o, name);
+    }
+}
+
+/* The assistant, if it runs, has the model it started with: started again
+ * (conversations are on the disk), it takes the one there is now. */
+static void new_model(const char *rec)
+{
+    static svc_info_t s[SVC_MAX];
+    static long init;
+    const char *l = rec;
+    while (*l && memcmp(l, " /models/", 9)) l++;
+    if (!*l) return;
+    msg_t m = { .w = { INIT_LIST }, .rbuf = s, .rlen = sizeof s };
+    long n = call_named(&init, "init", &m, 0) < 0 ? 0 : (long)m.w[0];
+    for (long i = 0; i < n; i++)
+        if (!strcmp(s[i].name, "sia") && s[i].state == SVC_RUNNING) {
+            msg_t r = { .w = { INIT_RESTART }, .sbuf = "sia", .slen = 4 };
+            call_named(&init, "init", &r, 0);
+        }
+}
+
 /* One file's data: its pieces, inflated, hashed and written -> 0, BADSHA or -error */
 enum { BADSHA = 1 };
 static long put_file(const char *path, int mode, uint64_t size, const char *sha)
@@ -354,6 +410,8 @@ static int install_open(const char *src, const char *sha)
         return 1;
     }
     fs_close(h);
+    replace(rec, name);
+    new_model(rec);
     say("pkg: %s %s installed: %lu files, %lu KiB\n", name, ver, files, bytes >> 10);
     return 0;
 }

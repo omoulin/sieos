@@ -9,6 +9,8 @@ A package is a text manifest, then the files' data:
     version 20261018
     size 92345678                   (the bytes it installs)
     summary The web browser         (one line, for pkg search; optional)
+    replaces NAME                   (a package that goes once this one is installed, and
+                                    the other way round; optional)
     dir /usr/libexec/wpe-webkit-2.0 (made if missing, in this order)
     file 755 90015184 SHA256 /bin/web
     link /bin/web /usr/libexec/wpe-webkit-2.0/WPEWebProcess
@@ -32,7 +34,7 @@ apart) changes nothing; other content gets a version above the published one
 and the index written again.
 
 Usage:
-  pkg.py build OUT NAME VERSION [--summary TEXT] [--dir D]... [--file SRC DST MODE]... [--link TARGET DST]...
+  pkg.py build OUT NAME VERSION [--summary TEXT] [--replaces NAME]... [--dir D]... [--file SRC DST MODE]... [--link TARGET DST]...
   pkg.py show PKG
   pkg.py install SIEFS-TOOL IMAGE PKG...
   pkg.py repo DIR [PKG...]
@@ -45,10 +47,11 @@ PIECE = 1 << 20
 MAGIC = "SIEOS-PKG 1"
 
 
-def build(out, name, version, dirs, files, links, summary=""):
+def build(out, name, version, dirs, files, links, summary="", replaces=()):
     lines = [MAGIC, f"name {name}", f"version {version}",
              f"size {sum(os.path.getsize(s) for s, _, _ in files)}"]
     lines += [f"summary {summary}"] if summary else []
+    lines += [f"replaces {r}" for r in replaces]
     lines += [f"dir {d}" for d in dirs]
     for src, dst, mode in files:
         h = hashlib.sha256(open(src, "rb").read()).hexdigest()
@@ -148,6 +151,16 @@ def install(tool, image, path):
         open(rec, "w").write("\n".join(record) + "\nend\n")
         siefs("mkdir", "/etc/pkg", check=False)
         siefs("put", rec, "/etc/pkg/" + name)
+        # the packages it replaces, or that replaced it, go (as user/pkg/pkg.c does)
+        r = subprocess.run([tool, image, "ls", "/etc/pkg"], capture_output=True, text=True).stdout
+        for o in {w[-1] for w in map(str.split, r.splitlines()) if w} - {".", "..", name}:
+            m = subprocess.run([tool, image, "cat", "/etc/pkg/" + o], capture_output=True, text=True).stdout.splitlines()
+            if f"replaces {o}" in lines or f"replaces {name}" in m:
+                for ln in m:
+                    if ln.startswith(("file ", "link ")) and ln.split(" ")[-1] not in new:
+                        siefs("rm", ln.split(" ")[-1], check=False)
+                siefs("rm", "/etc/pkg/" + o)
+                print(f"pkg: {o} removed: {name} replaces it")
     print(f"pkg: {name} {field(lines, 'version')} installed on {image}")
 
 
@@ -213,6 +226,12 @@ def repo(d, pkgs):
             os.remove(old[0])
         print(f"repo: {name} {ver}: published" + (f" (was {field(old[1], 'version')})" if old else ""))
     scan()
+    try:
+        with open(os.path.join(d, "packages.txt")) as f:
+            for n in {ln.split(" ")[1] for ln in f if ln.startswith("pkg ")} - set(there):
+                print(f"repo: {n}: in the index but its file is not in {d}: taken out (model-large is not in git: make REPOPKGS=model-large repo)")
+    except FileNotFoundError:
+        pass
     idx = ["SIEOS-REPO 1"]
     for name, (p, m) in sorted(there.items()):
         h = hashlib.sha256()
@@ -231,14 +250,15 @@ def repo(d, pkgs):
 def main():
     a = sys.argv[1:]
     if a and a[0] == "build" and len(a) >= 4:
-        dirs, files, links, summary, i = [], [], [], "", 4
+        dirs, files, links, reps, summary, i = [], [], [], [], "", 4
         while i < len(a):
             if a[i] == "--dir": dirs.append(a[i + 1]); i += 2
             elif a[i] == "--file": files.append((a[i + 1], a[i + 2], a[i + 3])); i += 4
             elif a[i] == "--summary": summary = a[i + 1]; i += 2
+            elif a[i] == "--replaces": reps.append(a[i + 1]); i += 2
             elif a[i] == "--link": links.append((a[i + 1], a[i + 2])); i += 3
             else: sys.exit(f"pkg: unknown option {a[i]}")
-        build(a[1], a[2], a[3], dirs, files, links, summary)
+        build(a[1], a[2], a[3], dirs, files, links, summary, reps)
     elif a and a[0] == "show" and len(a) == 2:
         with open(a[1], "rb") as f:
             print("\n".join(read_manifest(f)))

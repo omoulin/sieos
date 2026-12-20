@@ -192,8 +192,8 @@ sia config api_key=YOUR_KEY                   # kept in a root-only file
 ```
 
 The default local model, SmolLM2-360M (8-bit, 386 MB), is the same on every
-image; `make model` copies it to `/models`, `MODEL=` another one, like
-SmolLM2-1.7B (4-bit, 1 GB), slower but better at answering;
+image; `make model` copies it to `/models`. `pkg install model-large`, on
+SIEOS, puts SmolLM2-1.7B (4-bit, 1 GB) in its place: slower but better at answering;
 the assistant is limited to 4.5 GiB by the kernel and stops when unused.
 
 sia remembers: conversations are saved per user (in `/var/sia`, private to

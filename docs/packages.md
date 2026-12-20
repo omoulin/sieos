@@ -18,6 +18,14 @@ installed when wanted, removed exactly.
 | `songs` | eight songs by Olivier Moulin, from `songs/` in the source: what the player shows first ([music.md](music.md)); the same on both architectures | 38.2 MiB | 38.2 MiB |
 | `gl` | `/bin/gldemo`: OpenGL (Mesa) in a window ([gl.md](gl.md)), its app; `/bin/vgpu`, the driver of QEMU's 3D card | 3.9 MiB | 17.6 MiB |
 | `model` | the assistant's model in `/models` (SmolLM2-360M), the same on both architectures | 367 MiB | the same |
+| `model-large` | a larger model for the assistant (SmolLM2-1.7B), the same on both architectures: better answers, about three times slower; optional, on no image. It replaces `model` | 1,007 MiB | the same |
+
+**The larger model**: `pkg install model-large` downloads it, then removes
+the package `model`; the assistant, if it is running, starts again with it.
+Both are on the disk until the new one is whole and checked, so it needs
+about 1.1 GB free; a download that fails leaves `model` as it was.
+Installing `model` (from its file) goes back. A model file copied to
+`/models` by hand is left there, and not used while the larger one is.
 
 A desktop entry (`/etc/apps/*.app`) comes with its package: Web.app is in
 the menu only when `web` is installed. A command of
@@ -93,8 +101,12 @@ number; `pkg` never goes back to an older one by itself.
 
     repo https://host/path
 
-`model` is not published: GitHub refuses files over 100 MB. It is installed
-from a file, or put on the disk by `make` (below).
+`model` is not published: every image has it. It is installed from a file,
+or put on the disk by `make` (below). `model-large` is published, but GitHub
+refuses files over 100 MB: its package file is in `.gitignore`, and only the
+index is in git. `make REPOPKGS=model-large repo` (with the model in
+`models/`, [llm.md](llm.md)) makes it again in a fresh clone, before the
+`rsync`; a `make repo` without it takes it out of the index, and says so.
 
 ## Making and installing them
 
@@ -156,7 +168,8 @@ then the files' data:
     end
 
 `size` is the bytes it installs; `summary`, optional, the line `pkg search`
-shows; `dir` lines are made if missing; each
+shows; `replaces NAME` lines, optional, name packages that go once this one
+is installed (and installing one of those removes this one); `dir` lines are made if missing; each
 `file` gives its mode, size, SHA-256 and path; `link` a symbolic link.
 Then each file's data in the manifest's order, in pieces of 1 MiB (the
 last one shorter), each with a 4-byte little-endian header: its stored
