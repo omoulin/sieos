@@ -75,23 +75,26 @@ static const char *const maps[I_N][16] = {
         ".#ww#bbbbbb#ww#.", ".#ww#bbbbbb#ww#.", ".#www#bbbb#www#.", ".#wwww####wwww#.",
         ".#wwwwwwwwwwww#.", ".##############.", "................", "................" },
 };
-/* the palette of all of them */
-static const char keys[] = "#wab";
-static const uint32_t cols[] = { 0x1b2240, 0xffffff, 0xf6b93b, 0x5b7ef2 };
+/* the palette of all of them (green and red: the apps' own) */
+static const char keys[] = "#wabgr";
+static const uint32_t cols[] = { 0x1b2240, 0xffffff, 0xf6b93b, 0x5b7ef2, 0x3fae6a, 0xd94a3f };
 
+/* From I_N up: an app's own (its launcher's icon= lines; atlas.c). */
+static const char *const *map_of(int kind) { return kind < 0 ? 0 : kind < I_N ? maps[kind] : app_icon_rows(kind - I_N); }
 void icon(int kind, int x, int y, int scale)             /* (in a box 12 x scale wide) */
 {
-    if (kind < 0 || kind >= I_N) return;
-    dl_pixmap(x, y, maps[kind], 16, 16, keys, cols, 12 * scale);
+    const char *const *m = map_of(kind);
+    if (m) dl_pixmap(x, y, m, 16, 16, keys, cols, 12 * scale);
 }
 
-/* Its shape only, in one ink (the faces left out): the ink on the accent
- * (an icon on a window's tab), or white (on clear glass). */
-static const char ink_keys[] = "#ab";
-static uint32_t ink_cols[2][3];                          /* (C_INK, C_GTXT: the look's; set when drawn) */
+/* Its shape only, in one ink (the faces left out; of an app's own, its
+ * outline): 0 the ink on the accent (an icon on a window's tab), 1 white (on
+ * clear glass), 2 dark (the shadow under a white one). */
+static uint32_t ink_cols[3][3];                          /* (C_INK, C_GTXT: the look's; set when drawn) */
 void icon_ink(int kind, int x, int y, int scale, int white)
 {
-    if (kind < 0 || kind >= I_N) return;
-    for (int i = 0; i < 3; i++) ink_cols[white != 0][i] = white ? C_GTXT : C_INK;
-    dl_pixmap(x, y, maps[kind], 16, 16, ink_keys, ink_cols[white != 0], 12 * scale);
+    const char *const *m = map_of(kind);
+    if (!m) return;
+    for (int i = 0; i < 3; i++) ink_cols[white][i] = white == 2 ? 0x101830 : white ? C_GTXT : C_INK;
+    dl_pixmap(x, y, m, 16, 16, kind < I_N ? "#ab" : "#", ink_cols[white], 12 * scale);
 }

@@ -23,7 +23,7 @@
 #define QMAX 64
 typedef struct {
     int used, pid, uid;
-    char title[64];
+    char title[64], prog[16];           /* (prog: its program's name, for its app's icon) */
     uint64_t shm;                       /* the pixels: mapped at px, bw x bh */
     uint32_t *px; int bw, bh; size_t bsize;
     uint32_t res, *small; uint64_t small_t;   /* or a texture on the 3D card (bw x bh), and it shrunk, since when */
@@ -86,6 +86,7 @@ static int alive(client_t *c)
 }
 
 int client_used(int w) { return of(w) != 0; }
+int client_icon(int w) { client_t *c = of(w); return app_icon_of(c ? c->prog : ""); }
 void client_title(int w, char *t, size_t cap) { client_t *c = of(w); strlcpy(t, c ? c->title : "", cap); }
 void client_info(int w, char *t, size_t cap)
 {
@@ -201,6 +202,8 @@ void client_msg(long from, msg_t *m, const char *data, int uid)
         c->used = 1; c->pid = m->pid; c->uid = m->uid;
         size_t n = m->rlen < sizeof c->title ? m->rlen : sizeof c->title - 1;
         memcpy(c->title, data, n); c->title[n] = 0;
+        mk_task_t t;
+        if (syscall4(SYS_TASKS, (long)&t, 1, m->pid - 1, 0) == 1 && t.pid == m->pid) memcpy(c->prog, t.name, sizeof c->prog - 1);
         say("atlas: window %d opened by pid %d: %s\n", W_CLIENT0 + i, m->pid, c->title);
         reply_val(from, W_CLIENT0 + i);
         atlas_client_show(W_CLIENT0 + i);

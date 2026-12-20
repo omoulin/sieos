@@ -71,6 +71,8 @@ void dl_pointer(int x, int y);      /* where the mouse pointer is drawn (on top 
 void present(int x0, int y0, int x1, int y1);   /* draw this region of the picture on the screen (picture coordinates) */
 void present_pointer(int ox, int oy, int x, int y);   /* the pointer moved from (ox, oy): both places */
 /* The colours the desktop draws in (atlas.h's C_...), the look's: glass.
+ * GLOSS with FROST: stained glass, its colour lit by what is behind it. GLOSS
+ * with an ALPHA: no colour at all, only the light on its edges.
  * A colour with FROST is glass of that tint (dl_rect, dl_glass): what is
  * behind it shows through, blurred, the tint laid over it by its ALPHA. A
  * fill or an outline with an ALPHA (and no FROST) is laid over what is
@@ -82,7 +84,7 @@ void present_pointer(int ox, int oy, int x, int y);   /* the pointer moved from 
 #define ALPHA_OF(c) ((int)((c) >> 27))
 enum { PAL_BG, PAL_GLASS, PAL_LINE, PAL_ACC, PAL_TXT, PAL_DIM, PAL_BAR, PAL_TERM, PAL_TERMFG, PAL_ERR,
        PAL_SEL, PAL_GRID, PAL_INK, PAL_PANEL, PAL_FIELD, PAL_GAP, PAL_ACCT,
-       PAL_CLEAR, PAL_GTXT, PAL_GDIM, PAL_GLINE, PAL_WASH, PAL_CELL, PAL_SMOKE, PAL_SMOKEFG, NPAL };
+       PAL_CLEAR, PAL_GTXT, PAL_GDIM, PAL_GLINE, PAL_WASH, PAL_CELL, PAL_SMOKE, PAL_SMOKEFG, PAL_TAB, NPAL };
 extern uint32_t pal[NPAL];
 uint32_t draw_shown(uint32_t c);    /* a colour as it shows on the screen (glass: over the desk's middle) */
 void draw_night(int on);            /* the look: day's palette and desk (0), or night's (1); then redraw everything */

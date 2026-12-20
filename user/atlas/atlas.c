@@ -81,7 +81,7 @@ typedef struct {
 
 static item_t items[MAXITEM];       /* the user's files (for the sia strip and sia) */
 static term_t terms[MAXTERM];
-static struct { char name[48], path[96]; int kind; } apps[MAXAPP];   /* the system's launchers (/etc/apps) */
+static struct { char name[48], path[96], prog[16]; int kind; const char *rows[16]; char px[16][17]; } apps[MAXAPP];   /* the system's launchers (/etc/apps) */
 static int nitems, napps, next_chan = 1;
 static int focus = -1;              /* the window with the keys, or -1 */
 static int strip_on;                /* the sia strip has the keys */
@@ -425,7 +425,13 @@ static void win_title(int w, char *t, size_t cap)
     else strlcpy(t, "Files", cap);
     if (w < MAXTERM && terms[w].back) { size_t n = strlen(t); n += strlcpy(t + n, " [history -", 16); t[n + num(t + n, terms[w].back)] = 0; strlcpy(t + strlen(t), "]", 2); }
 }
-static int win_icon(int w) { return w >= W_CLIENT0 ? I_FILE : w < MAXTERM ? I_TERM : w == W_EDIT ? I_FILE : w == W_SIA ? I_SIA : w == W_SET ? I_SETTINGS : w == W_PINS ? I_PINS : w == W_REPO ? I_GIT : w == W_MAIL ? I_MAIL : w == W_CAM ? I_CAM : w == W_INST ? I_APP : I_FOLDER; }
+const char *const *app_icon_rows(int i) { return i < napps && apps[i].rows[0] ? apps[i].rows : 0; }
+int app_icon_of(const char *prog)
+{
+    for (int i = 0; i < napps && prog[0]; i++) if (apps[i].rows[0] && !strcmp(apps[i].prog, prog)) return I_N + i;
+    return I_WINDOW;
+}
+static int win_icon(int w) { return w >= W_CLIENT0 ? client_icon(w) : w < MAXTERM ? I_TERM : w == W_EDIT ? I_FILE : w == W_SIA ? I_SIA : w == W_SET ? I_SETTINGS : w == W_PINS ? I_PINS : w == W_REPO ? I_GIT : w == W_MAIL ? I_MAIL : w == W_CAM ? I_CAM : w == W_INST ? I_APP : I_FOLDER; }
 int wm_icon(int w) { return win_icon(w); }
 
 /* wm.c asks: is it there, its title, draw its inside. */
@@ -829,7 +835,7 @@ static void draw_strip(void)
             if (wl > 1 && w[wl - 1] == '/') w[wl - 1] = 0;   /* ("~", "~/projects", "/etc") */
             if (res[i].kind == R_APP) ic = I_APP;
         }
-        else if (res[i].kind == R_SYSAPP) { strlcpy(t, apps[res[i].i].name, sizeof t); strlcpy(w, "app", sizeof w); ic = I_APP; }
+        else if (res[i].kind == R_SYSAPP) { strlcpy(t, apps[res[i].i].name, sizeof t); strlcpy(w, "app", sizeof w); ic = app_icon(res[i].i); }
         else { strlcpy(t, q, sizeof t); strlcpy(w, "Tab", sizeof w); ic = I_SIA; }
         int ww = text_sw(w, strlen(w), SSS);
         icon(ic, x0 + 22, y + 9, 2);
@@ -1244,6 +1250,23 @@ void greeter_login(const char *name, const char *pw)
 
 /* The system's launchers (/etc/apps), for the strip and the menu. */
 enum { K_TERMINAL, K_EDITOR, K_SETTINGS, K_GIT, K_MAIL, K_CAMERA };
+int app_icon(int i)                                      /* its own, or atlas's for what it opens */
+{
+    static const uint8_t of[] = { [K_TERMINAL] = I_APP, [K_EDITOR] = I_FILE, [K_SETTINGS] = I_SETTINGS, [K_GIT] = I_GIT, [K_MAIL] = I_MAIL, [K_CAMERA] = I_CAM };
+    return apps[i].rows[0] ? I_N + i : !strcmp(apps[i].prog, "sh") ? I_TERM : of[apps[i].kind];
+}
+static void app_pixels(int i, const char *f)             /* a launcher's 16 lines "icon=" and 16 characters (icons.c's keys): its icon */
+{
+    int n = 0;
+    for (const char *p = f; p && *p && n < 16; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : 0) {
+        if (!same_n(p, "icon=", 5)) continue;
+        int k = 0;
+        for (p += 5; k < 16 && *p && *p != '\n'; k++) apps[i].px[n][k] = *p++;
+        memset(apps[i].px[n] + k, '.', 16 - k);
+        apps[i].rows[n] = apps[i].px[n]; n++;
+    }
+    if (n < 16) apps[i].rows[0] = 0;
+}
 static void scan_apps(void)
 {
     napps = 0;
@@ -1260,8 +1283,11 @@ static void scan_apps(void)
             strlcpy(apps[napps].path, "/etc/apps/", sizeof apps[0].path);
             strlcpy(apps[napps].path + 10, name, sizeof apps[0].path - 10);
             size_t len = 0;
-            char *f = file_get(apps[napps].path, &len), kind[16];
+            char *f = file_get(apps[napps].path, &len), kind[16], run[64];
             app_field(f, "kind", kind, sizeof kind);
+            app_field(f, "run", run, sizeof run);
+            strlcpy(apps[napps].prog, base_name(run), sizeof apps[0].prog);
+            app_pixels(napps, f);
             free(f);
             apps[napps].kind = !strcmp(kind, "editor") ? K_EDITOR : !strcmp(kind, "settings") ? K_SETTINGS : !strcmp(kind, "git") ? K_GIT : !strcmp(kind, "mail") ? K_MAIL : !strcmp(kind, "camera") ? K_CAMERA : K_TERMINAL;
             app_name(apps[napps].path, apps[napps].name, sizeof apps[0].name);
@@ -1545,7 +1571,7 @@ static void main_menu(void)                              /* the Deskbar's: start
     for (int i = 0; i < napps; i++) {
         if (apps[i].kind == K_EDITOR || apps[i].kind == K_SETTINGS || !strcmp(base_name(apps[i].path), "shell.app")) continue;
         if (!sep++) menu_add("", A_SEP, 0, -1);
-        menu_add(apps[i].name, A_RUNAPP, apps[i].path, apps[i].kind == K_GIT ? I_GIT : apps[i].kind == K_MAIL ? I_MAIL : apps[i].kind == K_CAMERA ? I_CAM : I_APP);
+        menu_add(apps[i].name, A_RUNAPP, apps[i].path, app_icon(i));
     }
     sep = 0;
     for (int w = 0; w < NWIN; w++) {

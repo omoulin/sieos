@@ -27,7 +27,14 @@ d.login(cpus)
 print(f"ok: alice logged in on the desktop ({time.time() - start:.1f} s)")
 
 PATCH = ["ff0000", "00ff00", "0000ff", "ffffff", "000000", "808080", "123456", "fedcba", "4be3c1", "0a0f1c"]
-ACCENT = "ffc93c"                                 # the look's accent (glass: a focused window's tab)
+def amber(img, box):
+    """Pixels of amber glass in box (its colour, as bright as what is behind it makes it)."""
+    w, h, px = img
+    x0, y0, x1, y1 = (max(0, int(v)) for v in box)
+    return sum(px[i] > 150 and px[i] > 3 * px[i + 2] and px[i] > px[i + 1]
+               for y in range(y0, min(y1, h)) for i in range((y * w + x0) * 3, (y * w + min(x1, w)) * 3, 3))
+
+ACCENT = "ffc93c"                                 # the look's accent
 
 
 def patches(img, box):
@@ -85,9 +92,9 @@ if not MEASURE:
     if not at:
         d.fail(f"uipatch's pixels are not as it drew them: {why}")
     tab = (x0 - 6, y0 - 40, x1 + 6, at[1] - 1)      # its tab, the frame's top
-    if count(img, ACCENT, tab, 1) < 20:
-        d.fail(f"the window's tab does not have the look's accent ({ACCENT})")
-    print(f"ok: uipatch's 10 patches exact (64000 pixels), its tab in the look's accent ({ACCENT})")
+    if amber(img, tab) < 200:   # (amber glass: brighter or darker with what is behind)
+        d.fail(f"the window's tab is not of amber glass")
+    print(f"ok: uipatch's 10 patches exact (64000 pixels), its tab of amber glass")
 
 for name, t in frames.items():
     t = sorted(t)
@@ -121,7 +128,7 @@ def at(name):
 
 img = d.shot("10-uidemo")
 box = d.window(17)
-for rgb, what in ((ACCENT, "the accent (the focused tab, a check box)"), ("d9e0f2", "the buttons' face"),
+for rgb, what in ((ACCENT, "the accent (a check box)"), ("d9e0f2", "the buttons' face"),
                   ("fbfcff", "the ground"), ("1a2238", "the text")):
     if count(img, rgb, box) < 30:
         d.fail(f"uidemo: no {what} ({rgb})")

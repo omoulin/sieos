@@ -101,12 +101,12 @@ static const uint32_t pal_day[NPAL] = {
     0x34478f, FROST | ALPHA(23) | 0xf6f8fd, 0xb9c1d6, GLOSS | 0xffc93c, 0x1a2238, 0x4a5470, 0xd9e0f2, 0xfbfcff, 0x1a2238, 0xc8322a,
     0xbcd0f7, 0x3a4a8c, 0x2a1d00, 0xf3f5fa, 0xffffff, 0x2a3350, 0x8a5200,
     FROST | ALPHA(7) | 0xffffff, 0xffffff, 0xe2e8f8, ALPHA(7) | 0xffffff, ALPHA(8) | 0xffffff, ALPHA(5) | 0xffffff,
-    FROST | ALPHA(21) | 0x0e1426, 0xc9d1ec };
+    FROST | ALPHA(21) | 0x0e1426, 0xc9d1ec, FROST | GLOSS | 0xffc93c };
 static const uint32_t pal_night[NPAL] = {
     0x161d36, FROST | ALPHA(25) | 0x1b2135, 0x3b4460, GLOSS | 0xffc93c, 0xe4e8f4, 0x9aa3bf, 0x2d3552, 0x171c2c, 0xd6dcec, 0xff6b5e,
     0x34477d, 0x222b4d, 0x2a1d00, 0x1c2236, 0x10141f, 0x0a0e1a, 0xffc93c,
     FROST | ALPHA(12) | 0x0c1122, 0xf0f2f8, 0xa9b2cc, ALPHA(6) | 0xffffff, ALPHA(6) | 0xffffff, ALPHA(4) | 0xffffff,
-    FROST | ALPHA(24) | 0x090c18, 0xc3cbe4 };
+    FROST | ALPHA(24) | 0x090c18, 0xc3cbe4, FROST | GLOSS | 0xffc93c };
 uint32_t pal[NPAL];
 static int night;
 
@@ -472,7 +472,7 @@ static uint32_t shine(uint32_t v, int l)   /* v lit: l/256 of the way to white *
  * little lit, a bright line just inside its top (a gloss: its top row). */
 static void lit(const prim_t *p, int lo, int hi, int ya, int yb)
 {
-    int fill = !(p->c & FROST), small = p->y1 - p->y0 < 6 || p->x1 - p->x0 < 6;
+    int fill = !(p->c & (FROST | ALPHA_M)), small = p->y1 - p->y0 < 6 || p->x1 - p->x0 < 6;
     for (int y = ya; y < yb; y++) {
         int i = inset(y, p->y0, p->y1, p->r), xl = p->x0 + i, xr = p->x1 - i - 1;
         int a = xl > lo ? xl : lo, b = xr + 1 < hi ? xr + 1 : hi, dt = y - p->y0;
@@ -534,6 +534,12 @@ static void glass(const prim_t *p, int sy, int n, int lo, int hi, int ya, int yb
                 int rr = (int)(u >> 16 & 255) * (8 - fy) + (int)(w >> 16 & 255) * fy, gg = (int)(u >> 8 & 255) * (8 - fy) + (int)(w >> 8 & 255) * fy;
                 int bl = (int)(u & 255) * (8 - fy) + (int)(w & 255) * fy, m = (rr + gg + bl) * 85 >> 8;
                 rr += (rr - m) * 179 >> 8; gg += (gg - m) * 179 >> 8; bl += (bl - m) * 179 >> 8;   /* (vibrancy: 1.7 times as saturated) */
+                if (p->c & GLOSS) {                      /* (stained: its colour, darker over the dark, paler over the light) */
+                    int l = 180 + (m * 180 >> 11), up = l > 256 ? l - 256 : 0;
+                    if (up) l = 256;
+                    rr = ((int)(c >> 16 & 255) * l + (255 - (int)(c >> 16 & 255)) * up) >> 5; gg = ((int)(c >> 8 & 255) * l + (255 - (int)(c >> 8 & 255)) * up) >> 5;
+                    bl = ((int)(c & 255) * l + (255 - (int)(c & 255)) * up) >> 5;
+                }
                 rr = rr < 0 ? 0 : rr > 2040 ? 2040 : rr; gg = gg < 0 ? 0 : gg > 2040 ? 2040 : gg; bl = bl < 0 ? 0 : bl > 2040 ? 2040 : bl;
                 row[k - k0] = (uint64_t)(rr * (32 - al) + tr * 8) << 42 | (uint64_t)(gg * (32 - al) + tg * 8) << 21 | (uint64_t)(bl * (32 - al) + tb * 8);
             }

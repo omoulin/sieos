@@ -29,9 +29,10 @@ a shelf.)
   glass frame's, as wide as its title: the
   app's icon (its outline), the title, then zoom (a square) and
   close (a plain x) together at the right end. Every window has its tab
-  up: the focused one's in the accent colour, its title in bold with a
+  up: the focused one's of amber glass, its title in bold with a
   word more after it in the small size (a terminal's size, whether a file
-  is saved, the folder in Files); the others' of clear glass.
+  is saved, the folder in Files); the others' wholly transparent, light on
+  their edges only, the title in white with a thin shadow.
   A window opened, minimized or brought back shows where it comes from
   or goes: a **ghost** of it, a pane of light and its outline, flies
   between its box and its app's row on the Deskbar (the menu's row for
@@ -240,12 +241,12 @@ screen when the screen is set up (8.5 thousand points at 1920 x 1080,
 33 KiB) and smoothed to each pixel as it is drawn. Glass shows what is
 **behind** it, the desk or another window, blurred (about 12 pixels)
 and 1.7 times as vivid, its tint laid over it by an alpha: **clear**
-glass (a fifth white: the sia strip, the Deskbar, a window's frame, the tabs
-of the windows behind), with white text and white icons on it; **milky** glass (menus,
+glass (a fifth white: the sia strip, the Deskbar, a window's frame), with white text and white icons on it; **milky** glass (menus,
 the strip's results, cards), with dark text; **smoked** glass (a
 terminal's insides), with light text. Each has a light edge and a bright
-line just inside its top; the accent is solid amber with that line (the
-tab, the chosen buttons, the current workspace, the "sia" chip). The
+line just inside its top. The focused window's tab is **stained** glass:
+amber, darker over the dark and paler over the light. Elsewhere the accent is
+solid amber with a bright top row (the chosen buttons, the current workspace, the "sia" chip). The
 chosen row, the workspaces and the tray on clear glass are see-through
 white over it. Only the focused window's **tab** is amber: no frame
 around it. Everything else is in the palette's own colours: light panels
@@ -266,6 +267,9 @@ in BeOS, and with the pixel cube). Each map pixel is drawn as whole
 screen pixels, as many as fill the icon's box best, so they stay sharp
 at every zoom. On a tab and on the Deskbar only their shape is drawn, in
 one ink (the faces left out).
+An app's launcher may bring the app's own icon (`icon=`, below), in the same
+colours and a green and a red: the menus and the strip show it, and the
+tabs of its windows its outline. So a package's icon comes with it.
 
 How: the screen is still drawn in strips (128 rows) with no second
 full-screen picture. A strip with glass in it is drawn with 40 rows and
@@ -386,6 +390,7 @@ kind=terminal
 | `run` | the program (absolute path) |
 | `args` | its arguments (one line) |
 | `kind` | `terminal`: runs in a new terminal; `editor`: opens the editor on an empty, untitled file; `settings`: opens Settings; `git`: the Git window; `mail`: opens Mail; `camera`: the Camera window; `install`: the Install window ([install.md](install.md)); `window`: a program that opens its own window (the web browser): its terminal waits minimized |
+| `icon` | 16 lines `icon=`, each 16 characters, a row of the app's icon: `#` ink, `w` white, `a` amber, `b` blue, `g` green, `r` red, `.` nothing (none: a plain cube) |
 | `opens` | the files it opens, by the ends of their names (`opens=mp3 m4a flac`): one chosen in Files or the strip starts it with that file, instead of the editor (launchers in `/etc/apps`) |
 
 - Everyone's apps are in `/etc/apps`: Shell, Assistant chat, Text editor,

@@ -35,6 +35,7 @@
 #define C_TERMFG pal[PAL_TERMFG]
 #define C_ERR    pal[PAL_ERR]
 #define C_SEL    pal[PAL_SEL]         /* selected text's background */
+#define C_TAB    pal[PAL_TAB]         /* the focused window's tab: amber glass */
 #define C_INK    pal[PAL_INK]         /* text on the accent (a tab, a chosen button) */
 #define C_PANEL  pal[PAL_PANEL]       /* the ground of Settings, the editor's tree and tabs */
 #define C_FIELD  pal[PAL_FIELD]       /* where you type */
@@ -248,6 +249,10 @@ void files_wheel(int w);
 
 /* ---- Icons (icons.c): 12 x 12 pixel maps; the SIEOS cube, 16 x 16. */
 enum { I_TERM, I_SIA, I_FOLDER, I_FILE, I_SETTINGS, I_APP, I_WINDOW, I_PINS, I_GIT, I_MAIL, I_CAM, I_N };
+const char *const *app_icon_rows(int i);             /* the 16 rows of /etc/apps' i-th app's own icon (icon I_N + i), or 0 */
+int  app_icon(int i);                                 /* the app's icon: its own, or the one of what it opens */
+int  app_icon_of(const char *prog);                  /* a program's name -> its app's icon (I_WINDOW: it has none) */
+int  client_icon(int w);
 void icon(int kind, int x, int y, int scale);
 void icon_ink(int kind, int x, int y, int scale, int white);   /* its outline only, in C_INK (on the accent: a tab) or white (on clear glass) */
 void logo(int x, int y, int scale);

@@ -10,8 +10,8 @@
  *   │                            ⟋⟋⟋ │  for the window's menu. The grip (or an
  *   └─────────────────────────────────┘  edge) resizes.
  *
- * Every window has its tab up: the focused one's in the accent colour, the
- * others' of clear glass. The glass around a window is thin, the same on
+ * Every window has its tab up: the focused one's of amber glass, the
+ * others' wholly transparent, light on its edges only. The glass around a window is thin, the same on
  * its four sides. A window opened, minimized or brought back shows where it
  * comes from or goes: a ghost of it (a pane of light, its outline) flies
  * between its box and its app's row on the Deskbar (200 ms, easing out). A
@@ -328,17 +328,17 @@ static void draw_one(int w, int f, int keys)
     /* the tab, before the window's glass */
     uint32_t ink = f ? C_INK : C_GTXT;
     int cx = tx + t - 12 - BOX, zx = cx - 8 - BOX, me = zx - 12 - k;   /* (close at the end, zoom before it; more: from me) */
-    if (f) {
-        if (tx == x0 - RIM) dl_rect(tx, y0, tx + RIM, y0 + ROUND, 0, C_ACC);   /* (one straight edge, down behind the glass's round corner) */
-        dl_rect(tx, ty, tx + t, y0 + 12, ROUND, C_ACC);
-    } else dl_glass(tx, ty, tx + t, y0 + 12, ROUND, C_CLEAR, 0, 0, 0, 0);
+    dl_glass(tx, ty, tx + t, y0 + 12, ROUND, f ? C_TAB : GLOSS | ALPHA(1), 0, 0, 0, 0);
     hitbox(tx, ty, tx + t, y0, H_WTAB, w);               /* (before its boxes: they win) */
-    icon_ink(wm_icon(w), tx + 14, ty + 5, 2, !f);
-    dl_text(tx + TAB_L, ty + 6, title, n, SF(2), ink, tx + TAB_L - 2, ty, me, y0);
-    if (f) dl_text(tx + TAB_L + 1, ty + 6, title, n, SF(2), ink, tx + TAB_L - 2, ty, me, y0);   /* (bold) */
-    if (k && me > tx + TAB_L) dl_text(me + 14, ty + 9, more, strlen(more), SSS, ink, me, ty, zx - 8, y0);
-    box(cx, ty + 7, 0, ink, H_WMBTN, w * 4 + 2, 1);
-    if (zx >= tx + TAB_L) box(zx, ty + 7, 1, ink, H_WMBTN, w * 4 + 1, 1);
+    for (int s = !f; s >= 0; s--) {                      /* (no glass behind white text: its shadow first, to be read over anything) */
+        uint32_t c = s ? 0x101830 : ink;
+        icon_ink(wm_icon(w), tx + 14 + s, ty + 5 + s, 2, s ? 2 : !f);
+        dl_text(tx + TAB_L + s, ty + 6 + s, title, n, SF(2), c, tx + TAB_L - 2, ty, me, y0);
+        if (f) dl_text(tx + TAB_L + 1, ty + 6, title, n, SF(2), c, tx + TAB_L - 2, ty, me, y0);   /* (bold) */
+        if (k && me > tx + TAB_L) dl_text(me + 14, ty + 9, more, strlen(more), SSS, c, me, ty, zx - 8, y0);
+        box(cx + s, ty + 7 + s, 0, c, H_WMBTN, w * 4 + 2, !s);
+        if (zx >= tx + TAB_L) box(zx + s, ty + 7 + s, 1, c, H_WMBTN, w * 4 + 1, !s);
+    }
     if (atlas_debug) {
         say("atlas: dbg wtab %s at %d %d\n", title, tx + TAB_L + tws(title, 2) / 2, y0 - TAB_H / 2);
         say("atlas: dbg wclose %d at %d %d\n", w, tx + t - 12 - BOX / 2, y0 - TAB_H + 7 + BOX / 2);
@@ -353,7 +353,6 @@ static void draw_one(int w, int f, int keys)
        A terminal: no ground, its insides are glass too (smoked: atlas.c) */
     dl_glass(x0 - RIM, y0, x1 + RIM, y1 + RIM, ROUND, C_CLEAR, x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2);
     if (w >= W_CLIENT0 - 9) dl_rect(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, 0, C_PANEL);
-    if (f) dl_rect(tx + 2, y0, tx + t - 2, y0 + 2, 0, C_ACC);   /* (the tab joins it) */
     hitbox(x0, y0, x1, y1, H_WIN, w);
     wm_body(w, x0, y0 + WM_BODY_DY, x1, y1, keys);
     if (!f && w < W_CLIENT0) dl_shade(x0 + 2, y0 + WM_STRIP, x1 - 2, y1 - 2, 0, 4);   /* (behind: its insides dimmed by 3/16, the focused one stands
