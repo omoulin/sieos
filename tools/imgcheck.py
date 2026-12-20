@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every image has the same (make images-check): the packages asked for, at
-the same versions, the same menu entries, songs and programs, whatever the
+the same versions, the same menu entries, songs, models and programs, whatever the
 processor; and the programs are the last build's. What only a PC has the hardware for is listed below.
 
 Usage: imgcheck.py SIEFS-TOOL PACKAGE... -- IMAGE...
@@ -66,7 +66,8 @@ def main():
                 return next((x[8:] for x in r.splitlines() if x.startswith("version ")), "?")
             pkgs = ls("/etc/pkg")
             seen[img] = {"packages": {f"{p} {version(p)}" for p in pkgs}, "programs": ls("/bin") - PC,
-                         "menu": ls("/etc/apps"), "songs": ls("/lib/music/songs"), "fonts": ls("/lib/fonts")}
+                         "menu": ls("/etc/apps"), "songs": ls("/lib/music/songs"), "fonts": ls("/lib/fonts"),
+                         "models": ls("/models")}
             for p in sorted(want - pkgs):
                 print(f"imgcheck: {img}: no package {p}"); bad = 1
             built = os.path.join(os.path.dirname(img), "rootfs/bin")   # the programs: the last build's

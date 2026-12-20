@@ -112,8 +112,8 @@ default context is 4,096 tokens (the model's own if smaller).
 |---|---|---|---|
 | SmolLM2-135M Q4_K_M | 101 MiB | 90 MiB | 194 MiB |
 | SmolLM2-135M Q8_0 | 136 MiB | 90 MiB | 232 MiB |
-| SmolLM2-360M Q8_0 | 367 MiB | 160 MiB | 501 MiB |
-| SmolLM2-1.7B Q4_K_M (default) | 1,005 MiB | 768 MiB | 1,110 MiB |
+| SmolLM2-360M Q8_0 (default) | 367 MiB | 160 MiB | 501 MiB |
+| SmolLM2-1.7B Q4_K_M | 1,005 MiB | 768 MiB | 1,110 MiB |
 
 The cache is reserved for the whole context but only the part in use is
 touched, so short conversations stay well below the reserved size; the
@@ -182,8 +182,8 @@ See `build/llm/bench.txt` after `make llm-bench`; summary:
 |---|---|---|---|
 | SmolLM2-135M Q8_0 | 1 / 16 | 206 / 580–820 | 97 / 195–280 |
 | SmolLM2-135M Q4_K_M | 1 / 16 | 148 / 713 | 99 / 300 |
-| SmolLM2-360M Q8_0 | 1 / 16 | 79 / 273 | 40 / 97 |
-| SmolLM2-1.7B Q4_K_M (default) | 1 | 15 | 11.6 |
+| SmolLM2-360M Q8_0 (default) | 1 / 16 | 79 / 273 | 40 / 97 |
+| SmolLM2-1.7B Q4_K_M | 1 | 15 | 11.6 |
 | SmolLM2-1.7B Q4_K_M | 8 | 110 | 37–45 |
 | SmolLM2-1.7B Q4_K_M | 16 | 100–153 | 37–55 |
 | SmolLM2-1.7B Q4_K_M, plain C kernels | 16 | 4.4 | 3.2 |
@@ -310,8 +310,8 @@ holds their published checksums, all verified):
 |---|---|---|---|
 | `SmolLM2-135M-Instruct-Q8_0.gguf` | SmolLM2 135M instruct, 8-bit | Apache-2.0 | 145 MB |
 | `SmolLM2-135M-Instruct-Q4_K_M.gguf` | the same, 4-bit mixed (tests every format) | Apache-2.0 | 105 MB |
-| `smollm2-360m-instruct-q8_0.gguf` | SmolLM2 360M instruct, 8-bit | Apache-2.0 | 386 MB |
-| `smollm2-1.7b-instruct-q4_k_m.gguf` | SmolLM2 1.7B instruct, 4-bit: **the default** | Apache-2.0 | 1,056 MB |
+| `smollm2-360m-instruct-q8_0.gguf` | SmolLM2 360M instruct, 8-bit: **the default**, on every image | Apache-2.0 | 386 MB |
+| `smollm2-1.7b-instruct-q4_k_m.gguf` | SmolLM2 1.7B instruct, 4-bit | Apache-2.0 | 1,056 MB |
 
 Sources: Hugging Face, `HuggingFaceTB/SmolLM2-*-Instruct-GGUF` and
 `bartowski/SmolLM2-135M-Instruct-GGUF`.

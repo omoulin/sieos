@@ -28,7 +28,8 @@ started from this key.
 ## Make the image
 
 ```sh
-make usb                      # build/sieos-usb.img, with every add-on package: any key of 4 GB or more (it grows to fill the key)
+make usb                      # build/sieos-usb.img, with every add-on package: 911 MiB, any key of 1 GB or more (it grows to fill the key)
+                              # and build/sieos-usb.img.xz, the same compressed: 435 MiB (IMGXZ= : not)
 make usb USBDISK=7G           # a full-size image instead, as before (at most your key's size: "8 GB" is 7.5 GiB)
 make usb PKGS=                # the base system alone: 322 MiB, any key of 512 MB or more (docs/packages.md)
 make usb USBSCREEN=2560x1600  # the screen size the loader asks for first
@@ -84,7 +85,9 @@ system and data.
    sudo dd if=build/sieos-usb.img of=/dev/sdX bs=4M conv=fsync status=progress
    ```
    (macOS: `of=/dev/rdiskN bs=4m`; first `diskutil unmountDisk /dev/diskN`.)
-   `dd` writes all of the image: 322 MiB (about 15-30 s on a USB 3 key; the
+   From the compressed one: `xz -dc build/sieos-usb.img.xz | sudo dd of=/dev/sdX
+   bs=4M iflag=fullblock conv=fsync`; balenaEtcher takes the `.img.xz` as it is.
+   `dd` writes all of the image: 911 MiB, 322 MiB without the packages (the latter about 15-30 s on a USB 3 key; the
    former 7 GiB image took 5-10 minutes).
 3. Eject the key properly before removing it.
 

@@ -61,7 +61,7 @@ two FATs differ (run `fsck.vfat` from Linux first).
    files included, no accounts), checked block by block; `\EFI\SIEOS\`
    written and read back; the GPT written (backup, then primary) and read
    back. About a second in QEMU for the 4 MiB system; on the laptop, the
-   time to copy the system (with the assistant's model, 1 GB: the USB
+   time to copy the system (with the assistant's model, 0.4 GB: the USB
    key's read speed).
 6. **Start the PC from the USB key once more**: its loader adds "SIEOS" to
    the firmware's boot menu ("SIEOS loader: SIEOS added to the firmware's

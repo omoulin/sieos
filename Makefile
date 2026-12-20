@@ -330,9 +330,9 @@ $(B)/disk.img: $(B)/rootfs.stamp $(B)/host/mkfs.siefs $(B)/host/siefs $(PKGFILES
 	    for l in $(LINKS); do ../host/siefs ../disk.img symlink $${l%/*} /bin/$${l#*/} 2>/dev/null; done; \
 	    cd ../.. && touch $@; \
 	fi
-# The default model for sia (models/, docs/llm.md) goes in /models once
-# (1 GB: copied only if missing). MODEL= picks another file of models/.
-MODEL   ?= smollm2-1.7b-instruct-q4_k_m.gguf
+# The default model for sia (models/, docs/llm.md), the same on every image, goes
+# in /models once (386 MB: copied only if missing). MODEL= picks another file of models/.
+MODEL   ?= smollm2-360m-instruct-q8_0.gguf
 model: $(B)/disk.img
 	@if [ ! -f models/$(MODEL) ]; then echo "model: models/$(MODEL) is missing (docs/llm.md says where to get it)"; \
 	elif ! { $(DISK_ALONE); $(B)/host/siefs $(B)/disk.img stat /models/$(MODEL) >/dev/null 2>&1; }; then \
@@ -534,9 +534,7 @@ distclean:
 
 # ---- The Raspberry Pis (ARCH=arm64, docs/raspberrypi.md). PI=4 or 5.
 #   make ARCH=arm64 PI=4 sdcard [PKGS=model]    an SD card image, build-arm64/sieos-pi4.img
-#                                                (PKGS=model: with the assistant's model, models/$(PIMODEL):
-#                                                smaller than a PC's, for the Pis' speed; sia takes it
-#                                                when the PC's default model is not on the disk)
+#                                                and the same compressed, .img.xz (IMGXZ=: not)
 #   make ARCH=arm64 run-pi4                      QEMU's Raspberry Pi 4 (raspi4b) with that kind of card
 #   make ARCH=arm64 pi4-test                     the boot and crash tests on QEMU's raspi4b
 #   make ARCH=arm64 pi4-sdbench / sdhci-bench    SD card speed (raspi4b; virt with a PCI SD controller: DMA)
@@ -549,8 +547,11 @@ PI      ?= 4
 # SDDISK: the SieFS partition's size on the card image: small (1 GiB with
 # the packages, 256 MiB without), SIEOS extends it to the card's end on the first start;
 # SDDISK=7G makes a full-size image as before.
+# IMGXZ: the key's and the cards' images are compressed too, NAME.img.xz beside
+# NAME.img (xz, every CPU; writers like balenaEtcher take it as is). IMGXZ=: not.
+IMGXZ   ?= 1
+XZIMG    = $(if $(IMGXZ),xz -T0 -kf $(1) && du -m $(1).xz,rm -f $(1).xz)
 SDDISK  ?= $(if $(filter model web,$(PKGS)),1G,256M)
-PIMODEL ?= smollm2-360m-instruct-q8_0.gguf
 .hosttools/rpi/%.dtb:
 	mkdir -p $(@D) && curl -sfL -o $@ https://raw.githubusercontent.com/raspberrypi/firmware/master/boot/$*.dtb
 # The Wi-Fi chip's firmware (not part of SIEOS: the Raspberry Pi's, under its
@@ -580,6 +581,7 @@ sdcard: all $(WIFIFW) $(if $(filter .hosttools/rpi/boot,$(FIRMWARE)),$(RPIFW)) .
 	    --siefs $(B)/sd-siefs.img --firmware $(FIRMWARE)
 	rm -f $(B)/sd-siefs.img
 	$(if $(PKGS),,@$(BUDGET) --only $(if $(filter 5,$(PI)),sdcard-pi5,sdcard-image))
+	@$(call XZIMG,$(B)/sieos-pi$(PI).img)
 # QEMU's raspi4b: the firmware's part (loading the kernel, the modules and the
 # device tree) is done by QEMU itself; the card holds the two partitions.
 # (QEMU wants a card size that is a power of two; it has no USB or Ethernet
@@ -617,7 +619,7 @@ sdhci-bench: all $(B)/host/fsck.siefs
 .PHONY: sdcard run-pi4 pi4-test pi4-sdbench sdhci-bench
 
 # ---- PCs with UEFI firmware, from a USB key (x86-64; docs/usb.md):
-#   make usb          build/sieos-usb.img: write it to a USB key; the PC boots it
+#   make usb          build/sieos-usb.img (and .img.xz, compressed): write it to a USB key; the PC boots it
 #                     (SIEOS's own UEFI loader, boot/uefi) and SIEOS uses the
 #                     key as its disk: a GPT with the EFI partition and SieFS
 #   make run-usb      that key in QEMU, booting through UEFI like a real PC
@@ -676,6 +678,7 @@ usb: all $(B)/uefi/BOOTX64.EFI $(B)/host/mkfs.siefs $(B)/host/siefs $(IWLFW) $(B
 	$(call USBMAKE,$(B)/sieos-usb.img,$(if $(USBDISK),--size $(USBDISK))) $(foreach f,$(PKGFILES),--pkg $(f)) \
 	    $(foreach f,$(IWLFW) $(BTFW),--put $(f) /lib/firmware/$(notdir $(f)))
 	$(if $(USBDISK)$(PKGS),,@$(BUDGET) --only usb-image)
+	@$(call XZIMG,$(B)/sieos-usb.img)
 QEMU_UEFI = qemu-system-x86_64 -smp $(SMP) -m $(MEM) $(ACCEL) -no-reboot \
            -bios $(UEFI_FW) \
            -drive if=none,id=k,file=$(1),format=raw \
@@ -1034,8 +1037,8 @@ mail-test: all $(B)/host/fsck.siefs
 # PKGS="..." into a new disk, key or card (above).
 #   make pkg-web pkg-python pkg-scriptures pkg-model
 PKGVER   ?= $(shell date +%Y%m%d)
-# model: the assistant's default model, a smaller one for the Pis (PKGMODEL= another of models/)
-PKGMODEL ?= $(if $(filter arm64,$(ARCH)),$(PIMODEL),$(MODEL))
+# model: the assistant's default model (PKGMODEL= another of models/; model.name: which one the package has)
+PKGMODEL ?= $(MODEL)
 PY_EXAMPLES := $(wildcard user/python/examples/*.py)
 $(PKGDIR)/python.pkg: $(B)/python.elf user/python/python.app $(PY_EXAMPLES) tools/pkg.py
 	@mkdir -p $(@D)
@@ -1054,7 +1057,9 @@ $(PKGDIR)/web.pkg: $(WB)/web $(WEB_BASE) $(WEB_DATA) user/web/web.app tools/pkg.
 	    $$(for f in $(WB)/fonts/*.ttf; do echo --file $$f /lib/fonts/$${f##*/} 644; done) \
 	    --file user/web/fonts.conf /etc/fonts/fonts.conf 644 --file user/web/mime-globs2 /usr/share/mime/globs2 644 \
 	    $(foreach f,$(WEB_DATA),--file $(f) /lib/web/$(notdir $(f)) 644) --file user/web/web.app /etc/apps/web.app 644
-$(PKGDIR)/model.pkg: models/$(PKGMODEL) tools/pkg.py
+$(PKGDIR)/model.name: FORCE
+	@mkdir -p $(@D); echo $(PKGMODEL) | cmp -s - $@ || echo $(PKGMODEL) > $@
+$(PKGDIR)/model.pkg: models/$(PKGMODEL) $(PKGDIR)/model.name tools/pkg.py
 	@mkdir -p $(@D)
 	$(PKG) build $@ model $(PKGVER) --summary "The assistant's language model" --dir /models --file models/$(PKGMODEL) /models/$(PKGMODEL) 644
 include user/doom/doom.mk

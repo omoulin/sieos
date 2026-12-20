@@ -60,7 +60,7 @@ qemu-system-x86_64 -smp 4 -m 4G -accel kvm -cpu host -no-reboot \
 ## A PC from a USB key (x86-64, UEFI)
 
 ```sh
-make usb        # build/sieos-usb.img: write it to a USB key (it erases the key)
+make usb        # build/sieos-usb.img (and .img.xz, compressed): write it to a USB key (it erases the key)
 make run-usb    # try it in QEMU first, with UEFI firmware
 make usb-test   # the automatic test: first start, files, second boot, the key checked
 ```
@@ -191,8 +191,9 @@ sia config api_model=MODEL_NAME
 sia config api_key=YOUR_KEY                   # kept in a root-only file
 ```
 
-The default local model, SmolLM2-1.7B (4-bit, 1 GB, copied to `/models` by
-`make model`), loads in 2-3 s and answers at 37 tokens/s on 4 CPUs, 55 on 8;
+The default local model, SmolLM2-360M (8-bit, 386 MB), is the same on every
+image; `make model` copies it to `/models`, `MODEL=` another one, like
+SmolLM2-1.7B (4-bit, 1 GB), slower but better at answering;
 the assistant is limited to 4.5 GiB by the kernel and stops when unused.
 
 sia remembers: conversations are saved per user (in `/var/sia`, private to
@@ -224,13 +225,13 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make newdisk` | a fresh disk (your files on it are lost) |
 | `make repo` | publish the add-on packages in `repo/`, the folder served as https://www.sieos.org/repo ([docs/packages.md](docs/packages.md)) |
 | `make pkg-web` / `pkg-python` / `pkg-scriptures` / `pkg-doom` / `pkg-gl` / `pkg-music` / `pkg-songs` / `pkg-model` | an add-on package in `build/pkg` ([docs/packages.md](docs/packages.md)); `usb`, `sdcard` and `newdisk` install them all, `PKGS="web python"` only those |
-| `make images` | every image, with every package, checked to hold the same apps |
+| `make images` | every image, with every package, checked to hold the same apps; the key's and the cards' compressed too (`.img.xz`) |
 | `make budget` | the size of each part against its limit ([docs/budgets.md](docs/budgets.md)); every build checks it |
 | `make clean` / `distclean` | remove the build (keeping your disk) / everything |
 | `make test` | first start, logins, permissions, files, disk check, second boot, crash recovery |
 | `make crash-test` | only the crash recovery: servers killed while they work |
 | `make gui-test` | the desktop through QEMU's monitor: first start, windows (move, resize, zoom, minimize, workspaces), Files, editor, the sia strip, apps, assistant (a stand-in), Settings |
-| `make gui-test-real` | the same with the real assistant and the 1.7B model |
+| `make gui-test-real` | the same with the real assistant and its default model |
 | `make kernel-test` | floating point and vector state, thread-local variables, quotas, P-core/E-core placement (`pcores=N`) |
 | `make sig-test` | signals: caught, ignored, process groups, interrupted waits; Ctrl-C on the console and in Python; `kill` |
 | `make ipc-bench` | the IPC round trip and 40 clients calling one server (`SMP=1, 4, 8, 16`) |

@@ -856,7 +856,9 @@ wait("atlas: settings: root's password refused")
 click(*latest("set", "73")); type_text("rootpass1\n")
 wait("atlas: settings: sia online")
 send("cat /etc/sia.conf")
-expect("backend=remote"); expect("url=http://10.0.2.2:9/v1"); expect("api_model=test-model")
+at = pos["con"]
+for line in ("backend=remote", "url=http://10.0.2.2:9/v1", "api_model=test-model"):   # (in any order: siad and its stand-in differ)
+    pos["con"] = at; expect(line)
 send("cat /etc/sia.key")
 expect("sk-test")
 time.sleep(0.4)
@@ -927,6 +929,8 @@ print("ok: console server killed and restarted; the keyboard still reaches the d
 frames = [int(l.split(b"frame ")[1].split()[0]) for l in full.split(b"\n") if b"atlas: dbg frame " in l]
 if frames:
     print(f"    frames: {len(frames)} full pictures, median {sorted(frames)[len(frames) // 2]} us, max {max(frames)} us")
+if REAL:                                        # (started on demand: not there since the settings changed)
+    send("sia info"); expect("model: smollm2", 60)
 send("ps")
 expect("NAME")
 expect(" siad" if REAL else " siastub")

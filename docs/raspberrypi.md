@@ -48,7 +48,7 @@ QEMU emulates the processors on your PC: expect it to be slow.
 
 ## Try it on a real Pi 4 or Pi 5
 
-You need: the board, a micro-SD card (1 GB or more; **everything on it is
+You need: the board, a micro-SD card (2 GB or more; **everything on it is
 erased**), its power supply, an HDMI screen (optional), and a **USB to
 3.3 V serial adapter** (TTL level: never connect RS-232 levels or 5 V).
 
@@ -58,6 +58,9 @@ erased**), its power supply, an HDMI screen (optional), and a **USB to
 make ARCH=arm64 PI=4 sdcard     # build-arm64/sieos-pi4.img
 make ARCH=arm64 PI=5 sdcard     # build-arm64/sieos-pi5.img
 ```
+
+Each is also written compressed, `.img.xz` (about 430 MiB, the one to
+share; `IMGXZ=`: not).
 
 The Raspberry Pi firmware files go on the card too. SIEOS does not include
 them (they are the Raspberry Pi's, under their own licence): `make sdcard`
@@ -100,13 +103,12 @@ If the fetch failed (no network at build time), Ethernet still works but
 Wi-Fi reports the firmware missing; re-run `make sdcard` with a network.
 
 The card has every add-on package, as every image
-([packages.md](packages.md)), the assistant's model too: `models/$(PIMODEL)`,
+([packages.md](packages.md)), the assistant's model too: `models/$(MODEL)`,
 in `/models` on the card's SieFS partition.
-A Pi's card carries **SmolLM2-360M** (8-bit, 386 MB), not the PC's 1.7B
+It is **SmolLM2-360M** (8-bit, 386 MB), as on every image, not the 1.7B
 model (1 GB): the Pi 4 reads memory at 4-5 GB/s, so the 1.7B model would
 write 2-4 tokens a second, the 360M one 6-9 (the 135M one is faster but
-answers poorly; estimates in [llm.md](llm.md)). sia takes the first model
-in `/models` when the PC's default is not there; `PIMODEL=` picks another
+answers poorly; estimates in [llm.md](llm.md)). `MODEL=` picks another
 file of `models/`, and *Settings* can point sia at an online model
 instead ([desktop.md](desktop.md#settings)).
 
@@ -118,6 +120,10 @@ Find the card's device name with `lsblk` (the whole card, for example
 ```sh
 sudo dd if=build-arm64/sieos-pi4.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
+
+From the compressed image: `xz -dc build-arm64/sieos-pi4.img.xz | sudo dd
+of=/dev/sdX bs=4M iflag=fullblock conv=fsync`; Raspberry Pi Imager and
+balenaEtcher take the `.img.xz` as it is.
 
 Check the device name twice: `dd` overwrites whatever it is given.
 

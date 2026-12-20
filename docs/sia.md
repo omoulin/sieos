@@ -129,8 +129,9 @@ and stores one only on `SIA_F_ADD`, that is, on the user's OK.
 On the desktop, *Settings* → *Assistant* switches between the model on
 this computer and an online one (server URL, model name, API key), with
 root's password ([desktop.md](desktop.md#settings)). With no `model=`, sia
-uses the 1.7B model, or the first `.gguf` file in `/models` if that one
-is not there (a Raspberry Pi's card carries the 360M model).
+uses the 360M model (the one on every image), or the first `.gguf` file in
+`/models` if that one is not there. Another one beside it needs its
+`model=/models/NAME.gguf`.
 
 | Key | Default | Meaning |
 |---|---|---|

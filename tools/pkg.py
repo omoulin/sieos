@@ -120,6 +120,11 @@ def install(tool, image, path):
         lines = read_manifest(f)
         name = field(lines, "name")
         record = []
+        old = subprocess.run([tool, image, "cat", "/etc/pkg/" + name], capture_output=True, text=True)
+        new = {ln.split(" ")[-1] for ln in lines if ln.startswith(("file ", "link "))}
+        for ln in old.stdout.splitlines() if not old.returncode else []:    # what only the version before had
+            if ln.startswith(("file ", "link ")) and ln.split(" ")[-1] not in new:
+                siefs("rm", ln.split(" ")[-1], check=False)
         for ln in lines:
             w = ln.split(" ")
             if w[0] == "dir":

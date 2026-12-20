@@ -17,7 +17,7 @@ installed when wanted, removed exactly.
 | `music` | `/bin/music` ([music.md](music.md)): the player, its decoders, Music.app, a few radios | 0.8 MiB | 1.8 MiB |
 | `songs` | eight songs by Olivier Moulin, from `songs/` in the source: what the player shows first ([music.md](music.md)); the same on both architectures | 38.2 MiB | 38.2 MiB |
 | `gl` | `/bin/gldemo`: OpenGL (Mesa) in a window ([gl.md](gl.md)), its app; `/bin/vgpu`, the driver of QEMU's 3D card | 3.9 MiB | 17.6 MiB |
-| `model` | the assistant's model in `/models` (the PC's SmolLM2-1.7B; on arm64 the Pis' SmolLM2-360M) | 1 GB (386 MB) | the same |
+| `model` | the assistant's model in `/models` (SmolLM2-360M), the same on both architectures | 367 MiB | the same |
 
 A desktop entry (`/etc/apps/*.app`) comes with its package: Web.app is in
 the menu only when `web` is installed. A command of
@@ -104,13 +104,14 @@ make pkg-python                    # build/pkg/python.pkg (also pkg-web, pkg-scr
 make images                        # every image, with every package: the PC's disk and USB key, the Pi 4's and
                                    # Pi 5's cards, the arm64 disk; then checks that they all hold the same
 make usb                           # one image, every package on it too (also sdcard, newdisk, pkg-disk)
+make usb IMGXZ=                    # without the compressed copy (.img.xz) beside the image (also sdcard)
 make usb PKGS="web python"         # only those packages; PKGS= : the base system alone
 make PKGS=web pkg-disk             # onto the existing build/disk.img (never while QEMU runs on it)
 ```
 
 Every image has the same apps: `APPS` in the Makefile is the one list, and
 `make images-check` (`tools/imgcheck.py`) fails if an image lacks a package,
-a program, a menu entry, a song or a font that another has, or has another
+a program, a menu entry, a song, a model or a font that another has, or has another
 version of it, or a program other than the last one built. Only what a PC alone can use is left out on arm64: `acpid`,
 `i2chid`, `ipts` and the UEFI installer.
 

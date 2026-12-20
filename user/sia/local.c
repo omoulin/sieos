@@ -145,7 +145,7 @@ static int l_init(sia_backend_t *b, const char *conf)
 {
     (void)b;
     char path[FS_PATH], v[32];
-    if (!conf_get(conf, "model", path, sizeof path)) strlcpy(path, "/models/smollm2-1.7b-instruct-q4_k_m.gguf", sizeof path);
+    if (!conf_get(conf, "model", path, sizeof path)) strlcpy(path, "/models/smollm2-360m-instruct-q8_0.gguf", sizeof path);
     siefs_stat_t st;
     if (fs_stat(path, &st, 0) < 0 && (any_model(path, sizeof path) || fs_stat(path, &st, 0) < 0)) return -ENOENT;
     if ((model_fd = fs_open(path, FS_RDONLY, 0)) < 0) return -ENOENT;
