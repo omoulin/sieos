@@ -1,7 +1,7 @@
 SIEOS-REPO 1
 pkg doom 20261220.2 29369398 10514577 f8047561618232e40cb4e3fd1e5e818e0ec5ee4b73eaa0fc1b938ddd5786aa19 doom-20261220.2.pkg Doom, with Freedoom's levels
 pkg gl 20261220.2 17678430 3931091 1f5093bb9e39483fee2f7251bb4963eec53f88277f03a2d09ebf2c99ba2c0de3 gl-20261220.2.pkg OpenGL (Mesa): a 3D demo in a window
-pkg music 20261220.2 1790826 945591 adac0fe3ad1552b8f6302b71e1b819d2994b8bee2551b86161dd17adc73c1efe music-20261220.2.pkg The music player: MP3, M4A, FLAC, Ogg, Opus, radios
+pkg music 20261220.3 1790826 945609 cf8716b05edea546ba816292c99195c2b2c73335869ad9e04fb9c3921226e03b music-20261220.3.pkg The music player: MP3, M4A, FLAC, Ogg, Opus, radios
 pkg python 20261220.2 482033 188698 06a5b0aabc0bddd1274c26432d7eeed0c46adcdbc13e5d56993b749f47c1e248 python-20261220.2.pkg Python (MicroPython), with examples
 pkg scriptures 20261220.2 1005735 535109 7049399cff955d54dfc45d21568d9e2f07c2678e7c2ae24c8c04b1bd7fbda909 scriptures-20261220.2.pkg The scriptures reader (Gospel Library), with its fonts
 pkg web 20261220.2 114582086 39306415 a850ea16f54b8c10cae54ed1de42a4426b080c463035ccf9fb91828d00210910 web-20261220.2.pkg The web browser (WPE WebKit)
