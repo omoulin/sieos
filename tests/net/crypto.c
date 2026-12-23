@@ -56,6 +56,34 @@ static void hashes(void)
     same("hkdf okm rfc5869 #1", okm, "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865");
 }
 
+/* MD5 (RFC 1321), MD4 (RFC 1320), HMAC-MD5 (RFC 2202), and NTLMv2's keys
+ * from them as in MS-NLMP 4.2.4 (user "User", domain "Domain", password
+ * "Password"): what SMB's login (user/files/smb.c) computes. */
+static size_t utf16(uint8_t *o, const char *s) { size_t n = 0; for (; *s; s++) { o[n++] = (uint8_t)*s; o[n++] = 0; } return n; }
+static void md_hashes(void)
+{
+    uint8_t d[16], u[64];
+    md5(d, "", 0); same("md5 empty", d, "d41d8cd98f00b204e9800998ecf8427e");
+    md5(d, "abc", 3); same("md5 abc", d, "900150983cd24fb0d6963f7d28e17f72");
+    const char *l = "12345678901234567890123456789012345678901234567890123456789012345678901234567890";
+    md5(d, l, strlen(l)); same("md5 80 digits", d, "57edf4a22be3c955ac49da2e2107b67a");
+    md4(d, "", 0); same("md4 empty", d, "31d6cfe0d16ae931b73c59d7e0c089c0");
+    md4(d, "abc", 3); same("md4 abc", d, "a448017aaf21d8525fc10ae87aa6729d");
+    md4(d, l, strlen(l)); same("md4 80 digits", d, "e33b4ddc9c38f2199c3e7b164fcc0536");
+    md5_t m; md5_init(&m, 0);
+    for (int i = 0; i < 1000; i++) md5_update(&m, "a", 1);
+    md5_final(&m, d); same("md5 1000 a, one at a time", d, "cabe45dcc9ae5b66ba86600cca6b8ba8");
+    uint8_t k[16]; memset(k, 0x0b, 16);
+    hmac_md5(d, k, 16, "Hi There", 8); same("hmac-md5 rfc2202 #1", d, "9294727a3638bb1c13f48ef8158bfc9d");
+    hmac_md5(d, "Jefe", 4, "what do ya want for nothing?", 28); same("hmac-md5 rfc2202 #2", d, "750c783e6ab0b503eaa86e310a5db738");
+    uint8_t big[80]; memset(big, 0xaa, 80);
+    hmac_md5(d, big, 80, "Test Using Larger Than Block-Size Key - Hash Key First", 54);
+    same("hmac-md5 rfc2202 #6", d, "6b1ab7fe4bd7bf8f0b62e6ce61b9d0cd");
+    uint8_t nt[16], v2[16];
+    md4(nt, u, utf16(u, "Password")); same("ntlm NT hash", nt, "a4f49c406510bdcab6824ee7c30fd852");
+    hmac_md5(v2, nt, 16, u, utf16(u, "USERDomain")); same("ntlm NTOWFv2", v2, "0c868a403bfd7a93a3001ef22ef02e3f");
+}
+
 static void aeads(void)
 {
     uint8_t key[32], nonce[12], ad[64], pt[128], ct[160], back[128];
@@ -234,6 +262,7 @@ static void wpa(void)
 int main(int argc, char **argv)
 {
     hashes();
+    md_hashes();
     wpa();
     aeads();
     dh();

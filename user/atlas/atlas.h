@@ -241,7 +241,18 @@ void atlas_close(int w);                              /* (atlas.c) close a windo
 
 /* ---- Files (files.c): a folder's contents, a window. */
 void files_open(const char *dir);
+void files_close(void);                               /* the window closed (or logout): its helpers end */
 const char *files_dir(void);
+int  files_console(long from, msg_t *m, const char *data);   /* CON_* from a helper (FILES_CHAN, + 1) -> 1: draw again */
+void files_ended(int pid);                            /* a child of atlas ended */
+void files_menu(int arg, int x, int y);               /* a right click on the window (its hit box arg) */
+/* /bin/files -S as the user, on the consoles "atlas#FILES_CHAN" (listings) and FILES_CHAN + 1 (changes) */
+#define FILES_CHAN 1001
+/* (atlas.c) a menu of the window's own: fn(id) when an entry is chosen; label "": a separator */
+void atlas_menu_begin(const char *title, void (*fn)(int id));
+void atlas_menu_item(const char *label, int id);
+void atlas_menu_show(int x, int y);
+int  atlas_mods(void);                                /* the keys held: 1 Shift, 2 Ctrl */
 void files_draw(int x0, int y0, int x1, int y1, int focused);
 int  files_click(int kind, int arg);                  /* 1 if it was the window's */
 int  files_key(int c);

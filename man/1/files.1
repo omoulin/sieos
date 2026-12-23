@@ -1,0 +1,122 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/files/files.c
+.TH FILES 1
+.SH NAME
+files \- files here, on Windows / Samba shares (SMB2) and FTP servers
+.SH SYNOPSIS
+.B files ls
+.I place
+.br
+.B files stat
+.I place
+.br
+.B files cp
+.RB [ \-n ]
+.IR from ... " to"
+.br
+.B files mv
+.RB [ \-n ]
+.IR from ... " to"
+.br
+.B files rm
+.RB [ \-r ]
+.IR place ...
+.br
+.B files mkdir
+.IR place ...
+.br
+.B files cat
+.I place
+.br
+.B files places
+.br
+.B files save
+.I name place
+.RI [ password ]
+.br
+.B files forget
+.I name
+.br
+.B files \-S
+.SH DESCRIPTION
+.B files
+does the same things with this computer's files, with the folders of
+Windows and Samba servers (SMB2: the dialects 2.0.2 and 2.1, NTLMv2,
+every message signed) and with FTP servers (passive mode; not
+encrypted). A
+.I place
+is a path, or
+.BI smb:// [domain ;][ user [: password ] @ ] host [: port ] / share / path
+.RB ( smb:// \fIhost\fP/:
+the server's shares), or
+.BI ftp:// [ user [: password ] @ ] host [: port ] / path
+(no user: anonymous), with
+.BI % XX
+for bytes a URL cannot hold. A password not in the place is the saved
+one for that server and user; else it is asked for on the terminal,
+before the server is tried.
+.SH COMMANDS
+.TP
+.BI ls " place"
+The entries of a folder, one a line:
+.B d
+or
+.BR f ,
+the size, the time it changed (seconds since 1970, 0 if not known), the
+name, with tabs between.
+.TP
+.BI stat " place"
+The same line for one file or folder.
+.TP
+.BI cp " from... to"
+Copies, folders with all they hold, between any two places; into
+.I to
+if it is a folder (it must be, for more than one).
+.B \-n
+keeps what is already there.
+.TP
+.BI mv " from... to"
+Moves: renamed on one server, else copied, then removed.
+.B \-n
+leaves a file where a name is taken.
+.TP
+.BI rm " place..."
+Removes files;
+.B \-r
+also folders and all they hold.
+.TP
+.BI mkdir " place..."
+Makes folders.
+.TP
+.BI cat " place"
+Writes a file to the terminal.
+.TP
+.B places
+The saved places: name, place, and
+.B saved
+if its password is kept.
+.TP
+.BI save " name place " [ password ]
+Saves a place in
+.IR ~/.files ,
+with its password if given (only you may read the file).
+.TP
+.BI forget " name"
+Forgets a saved place.
+.TP
+.B \-S
+Commands from the console, one a line, words between tabs; each answer
+ends with a line of one byte 0x1e (the desktop's Files window runs it so).
+.SH FILES
+.I ~/.files
+the saved places.
+.SH EXAMPLES
+.EX
+files ls smb://alice@nas/
+files cp ~/report.pdf smb://alice@nas/docs/
+files cp \-n ftp://bob@web.example/site/ ~/site
+files mv smb://nas/docs/old.txt smb://nas/docs/archive/
+.EE
+.SH SEE ALSO
+.BR fetch (1),
+.BR mail (1)

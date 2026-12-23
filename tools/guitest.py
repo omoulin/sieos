@@ -19,7 +19,7 @@ The test works in a copy of the image. Screenshots (PNG) are kept.
 
 Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
 """
-import os, atexit, json, os, select, shutil, socket, subprocess, sys, time
+import os, atexit, json, os, select, shutil, socket, subprocess, sys, tempfile, time
 import qdesk, qserial                                      # (tools/qserial.py: typing on the console)
 
 cpus, shots, image, cmdline = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
@@ -548,6 +548,139 @@ send("snap delete before /home/alice")
 expect("snapshot before deleted")
 send("echo edited on the desktop > /home/alice/note.txt")
 print(f"ok: Files listed the home folder; note.txt opened by a double-click, edited, saved ({got.strip()}); demo.c from the tree in a second tab; tabs shown and closed; Up; the path's / part; a snapshot taken, browsed in Files, read, deleted")
+
+# ---- Files: managing files (as alice: /bin/files -S does the work), and an FTP server's
+def hold(name, down):
+    q("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}])
+    time.sleep(0.05)
+def dclick(x, y):
+    click(x, y); time.sleep(0.1); click(x, y)
+def fm(cmd):                                       # (as root, on the serial console)
+    send(cmd); time.sleep(0.25)
+for c in ("mkdir /home/alice/fm", "mkdir /home/alice/fm/sub", "echo alpha > /home/alice/fm/a.txt",
+          "echo bravo > /home/alice/fm/b.txt", "echo hush > /home/alice/fm/.secret"):
+    fm(c)
+for f in ("fm", "fm/sub", "fm/a.txt", "fm/b.txt", "fm/.secret"):
+    fm(f"chown 1000 /home/alice/{f}")
+click(*latest("crumb", "-1"))
+wait("atlas: files /: ")
+for d, path in (("home", "/home"), ("alice", "/home/alice"), ("fm", "/home/alice/fm")):
+    time.sleep(0.4)
+    dclick(*latest("file", d))
+    wait(f"atlas: files {path}: ")
+time.sleep(0.4)
+click(*latest("file", "a.txt"))                   # a.txt, then Ctrl+click b.txt: both chosen
+time.sleep(0.3)
+hold("ctrl", True); click(*latest("file", "b.txt")); hold("ctrl", False)
+time.sleep(0.3)
+keys("ctrl", "c")
+wait("atlas: files: copied 2")
+time.sleep(0.3)
+dclick(*latest("file", "sub"))
+wait("atlas: files /home/alice/fm/sub: 0 entries")
+keys("ctrl", "v")
+wait("atlas: files: done")
+wait("atlas: files /home/alice/fm/sub: 2 entries")
+send("ls -l /home/alice/fm/sub")
+expect("1000"); expect("a.txt")
+print("ok: Files: two files chosen (Ctrl+click), copied, pasted into a folder: by alice's /bin/files (hers)")
+keys("ctrl", "v")                                  # again: the names are taken: Replace or Keep them
+wait("atlas: dbg fileform Replace at ")
+click(*latest("fileform", "Keep them"))
+wait("atlas: files: done")
+click(*latest("fileup"))
+wait("atlas: files /home/alice/fm: ")
+time.sleep(0.4)
+click(*latest("file", "a.txt"))
+keys("f2")                                         # F2: rename
+wait("atlas: dbg filefield 0 at ")
+keys("ctrl", "u"); type_text("renamed.txt\n")
+wait("atlas: files: done")
+wait("atlas: files /home/alice/fm: ")
+send("ls /home/alice/fm")
+expect("renamed.txt")
+keys("ctrl", "n")                                  # Ctrl+N: a new folder, its name asked
+wait("atlas: dbg filefield 0 at ")
+type_text("\n")
+wait("atlas: files: done")
+wait("atlas: files /home/alice/fm: ")
+time.sleep(0.4)
+click(*latest("file", "New folder"))
+keys("delete")                                     # Delete: asked first
+click(*latest("fileform", "Delete"))
+wait("atlas: files: done")
+wait("atlas: files /home/alice/fm: 3 entries")       # (renamed.txt, b.txt, sub)
+print("ok: Files: renamed (F2), a new folder (Ctrl+N), deleted (Delete, asked)")
+time.sleep(0.4)
+mouse_to(*latest("file", "b.txt")); button("right", True); button("right", False)   # right click: its menu
+menu_pick("Cut")
+wait("atlas: files: cut 1")
+time.sleep(0.4)
+dclick(*latest("file", "sub"))
+wait("atlas: files /home/alice/fm/sub: ")
+keys("ctrl", "v")
+click(*latest("fileform", "Replace"))
+wait("atlas: files: done")
+wait("atlas: files /home/alice/fm/sub: 2 entries")
+send("cat /home/alice/fm/sub/b.txt")
+expect("bravo")
+print("ok: Files: the right click's menu: Cut, pasted onto the same name (Replace): moved")
+click(*latest("fileup"))
+wait("atlas: files /home/alice/fm: 2 entries")
+click(*latest("filebtn", "Hidden"))
+wait("atlas: files: hidden shown")
+time.sleep(0.4)
+latest("file", ".secret")
+type_text("ren")                                   # letters: only the names with them
+time.sleep(0.4)
+drain()
+k = full.rfind(b"atlas: dbg fileup at ")
+if b"dbg file sub at" in full[k:] or b"dbg file renamed.txt at" not in full[k:]: fail("the filter did not keep only renamed.txt")
+keys("esc")
+click(*latest("filebtn", "Hidden"))
+wait("atlas: files: hidden not shown")
+print("ok: Files: hidden files shown and not; typed letters keep only the names with them")
+# an FTP server on the host: Connect, its files listed, one opened (copied into
+# ~/Downloads), one of alice's copied onto it (checked byte for byte on the host)
+import ftpserver
+ftproot = tempfile.mkdtemp(); atexit.register(shutil.rmtree, ftproot, True)
+open(os.path.join(ftproot, "remote.txt"), "w").write("from the FTP server\n")
+fport = ftpserver.start(ftproot, "bob", "ftp-secret").port
+click(*latest("filebtn", "Connect"))
+click(*latest("fileform", "FTP"))
+click(*latest("filefield", "0")); type_text(f"10.0.2.2:{fport}")
+click(*latest("filefield", "2")); type_text("bob")
+click(*latest("filefield", "3")); type_text("ftp-secret")
+shot("files-connect")
+click(*latest("fileform", "Connect"))
+wait(f"atlas: files ftp://bob@10.0.2.2:{fport}/: 1 entries", timeout=60)
+time.sleep(0.5)
+shot("files-ftp")
+dclick(*latest("file", "remote.txt"))
+wait("atlas: editing remote.txt", timeout=60)
+keys("esc")
+wait("atlas: editor closed remote.txt")
+click(*latest("dbapp", "Files"))
+time.sleep(0.4)
+click(*latest("filebtn", "Places")); menu_pick("Home")   # (the Places button's menu: any width)
+wait("atlas: files /home/alice: ")
+time.sleep(0.4)
+dclick(*latest("file", "fm"))
+wait("atlas: files /home/alice/fm: ")
+time.sleep(0.4)
+click(*latest("file", "renamed.txt"))
+keys("ctrl", "c")
+wait("atlas: files: copied 1")
+click(*latest("fileplace", f"10.0.2.2:{fport}"))   # (Remember: a saved place; the list at the left)
+wait(f"atlas: files ftp://bob@10.0.2.2:{fport}/: ", timeout=60)
+keys("ctrl", "v")
+wait("atlas: files: done", timeout=60)
+wait(f"atlas: files ftp://bob@10.0.2.2:{fport}/: 2 entries", timeout=60)
+if open(os.path.join(ftproot, "renamed.txt")).read() != "alpha\n": fail("the file copied onto the FTP server differs")
+print("ok: Files: an FTP server connected (and remembered), its file opened (via ~/Downloads), one of alice's pasted onto it")
+time.sleep(0.4)
+click(*latest("filebtn", "Places")); menu_pick("Home")   # (back home: the steps below start from there)
+wait("atlas: files /home/alice: ")
 
 # ---- the editor on its own: an untitled tab, a name asked only when saved,
 # in the folder last clicked in its tree

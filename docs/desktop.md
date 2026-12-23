@@ -92,13 +92,28 @@ What a window can be:
   F5 / F6 the tab before / after; Ctrl+B hides or shows the tree. The
   last tab closed closes the window.
 - **Files** (`files.c`). A folder's contents under a header (*Name*,
-  *Kind*, *Size*), one row each (icon, name, what it is by its name: C
-  source, text, app..., size), folders first and in bold, every other row
-  tinted; it starts in your home folder. Double-click (or Enter): a folder
-  opens in place, a file in the editor, a launcher (`.app`) starts. *Up*
-  (or Backspace) goes to the parent folder; the path beside it is a link
-  a part at a time (`/ > home > alice`: a click on `home` goes there). An
-  empty folder says so in the middle. Only what you may read is shown.
+  *Modified*, *Kind*, *Size*: a click sorts by it, again the other way),
+  folders first and in bold; it starts in your home folder. At the left
+  (when there is room; else the *Places* button's menu): Home, Downloads,
+  Documents, Computer (`/`), then the saved network places and *Connect*.
+  A click chooses a row, Ctrl+click one more or one less, Shift+click all
+  from the last one (arrows and Shift+arrows, Ctrl+A all). Double-click
+  (or Enter): a folder opens in place, a file in the editor, a launcher
+  (`.app`) starts; a file of another computer is first copied into
+  `~/Downloads`. The buttons and a right click's menu: *New folder*
+  (Ctrl+N), *Rename* (F2), *Copy* / *Cut* / *Paste* (Ctrl+C / X / V,
+  between any two places; pasted where it already is: "name copy"; names
+  already there: *Replace* or *Keep them*), *Delete* (Del, asked first),
+  *Download*, *Copy path*, *Hidden* (dot files shown or not), *Refresh*
+  (F5). Letters typed keep only the names with them (Esc: all again). The
+  line at the bottom: how many, what is chosen and its size, or what is
+  being done with its progress and *Stop*, or what went wrong. *Connect*
+  opens a Windows share (SMB) or an FTP server: server, share or folder,
+  user, password, *Remember*. Everything that changes files is done by
+  `/bin/files` run as you ([files.md](files.md)). *Up* (or Backspace)
+  goes to the parent folder; the path beside it is a link a part at a
+  time (`/ > home > alice`: a click on `home` goes there). An empty folder
+  says so in the middle. Only what you may read is shown.
   *Snapshots* (at the right) opens the hidden `.snapshots` folder of the
   volume you are in ([siefs.md](siefs.md#snapshots)): one folder per
   snapshot, the hourly `auto-...` ones and those taken with `snap`, with

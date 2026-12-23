@@ -161,6 +161,7 @@ tour, file by file, with the crash and on-demand mechanisms:
   Intel e1000/e1000e (any QEMU `-nic user` works).
 - **SSH** ([docs/ssh.md](docs/ssh.md)): `ssh`, `ssh-keygen` and `sshd`,
   interoperable with OpenSSH (Ed25519 keys, chacha20-poly1305).
+- **Files**: copy, move, rename, delete, new folders, between this computer, Windows / Samba shares (SMB2, NTLMv2, signed) and FTP servers: the Files window and `files`.
 - **Mail**: IMAP, POP3 and SMTP over TLS, several accounts, attachments, Trash and Sent, pinned self-signed certificates: the Mail window and `mail`.
 - **sia, the assistant** ([docs/sia.md](docs/sia.md)): below.
 - **sicc, the C compiler** ([docs/cc.md](docs/cc.md)): below.
@@ -244,6 +245,7 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make repo-test` | the package repository: `pkg search`, `install NAME`, `upgrade`, damaged packages refused |
 | `make pkg-gui-test` | the Packages window: install, upgrade, remove, root's password, a damaged package |
 | `make py-test` | `/bin/python`: its package (`pkg install` from a URL and a file, a damaged one refused, `pkg remove`), `-c`, scripts, files, modules, the prompt, sockets and TLS |
+| `make files-test` | `/bin/files` against an FTP and an SMB2 server on the host: files both ways and between them, checked byte for byte |
 | `make mail-test` | Mail (the window and `/bin/mail`) against IMAP, POP3 and SMTP servers on the host, over TLS |
 | `make pi4-test` | (ARCH=arm64) the boot and crash test on QEMU's Pi 4 |
 | `make pi4-sdbench`, `make sdhci-bench` | (ARCH=arm64) SD card speed: on QEMU's Pi 4, and on a PCI SD controller with DMA (`SDCAPS`, `SDBSIZE`, `SDMIB`) |

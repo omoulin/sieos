@@ -39,10 +39,10 @@ UCFLAGS := $(CFLAGS) -Iuser/lib -Isiefs
 KCORE   := main mem task ipc syscall vm random kprintf   # kernel/: portable
 KOBJS   := $(KARCH_OBJS) $(KCORE) fmt string blake2b chacha20
 UCORE   := crt0 lib                     # in every program
-ULIBOBJ := fs date acct tty sig fmt string fdt pci virtio mbox gpio hidrep blake2b argon2 chacha20 sha2 aead aes x25519 ed25519 pubkey btcrypt net http tls x509 ssh sha1 zlib gpt fw   # the library: a program gets only what it uses
+ULIBOBJ := fs date acct tty sig fmt string fdt pci virtio mbox gpio hidrep blake2b argon2 chacha20 sha2 aead aes x25519 ed25519 pubkey btcrypt net http tls x509 ssh sha1 zlib gpt fw md5   # the library: a program gets only what it uses
 ULIB    := $(B)/user/libsieos.a
 PROGS   := con usb vblk fs init         # boot modules: loaded by QEMU with the kernel
-BINS    := sh auth login acct svc atlas hello bench fsloop crash siastub ktest vnet netd fetch sia siad racey cc gfxhat gpiod gpio make ssh sshd git mail audiod play   # programs on the disk, in /bin
+BINS    := sh auth login acct svc atlas hello bench fsloop crash siastub ktest vnet netd fetch sia siad racey cc gfxhat gpiod gpio make ssh sshd git mail files audiod play   # programs on the disk, in /bin
 LINKS   := acct/passwd acct/su acct/useradd acct/userdel ssh/ssh-keygen play/rec play/vol   # other names of programs (symbolic links)
 NETLINKS := ping host nslookup ifconfig netstat traceroute nc firewall curl wget   # other names of /bin/fetch (docs/net.md)
 LINKS   += $(NETLINKS:%=fetch/%)
@@ -193,6 +193,13 @@ $(B)/user/btd/%.o: user/btd/%.c user/btd/btd.h user/lib/hidrep.h user/lib/mk.h i
 	@mkdir -p $(@D)
 	$(TCC) $(UCFLAGS) -c $< -o $@
 
+# Files (user/files): places here and on other computers (files.c), SMB2 (smb.c), FTP (ftp.c).
+FILESOBJ := files smb ftp
+$(B)/files.elf: $(FILESOBJ:%=$(B)/user/files/%.o) $(UCORE:%=$(B)/user/lib/%.o) $(ULIB) user/user.ld | $(TOOLDEP)
+	$(TLD) -T user/user.ld -z max-page-size=4096 -o $@ $(UCORE:%=$(B)/user/lib/%.o) $(FILESOBJ:%=$(B)/user/files/%.o) $(ULIB)
+$(B)/user/files/%.o: user/files/%.c user/files/files.h user/lib/net.h user/lib/mk.h include/mk/*.h $(TOOLDEP)
+	@mkdir -p $(@D)
+	$(TCC) $(UCFLAGS) -Os -c $< -o $@
 # Mail (user/mail): the protocols (mail.c) and the message decoding (mime.c).
 $(B)/mail.elf: $(B)/user/mail/mail.o $(B)/user/mail/mime.o $(UCORE:%=$(B)/user/lib/%.o) $(ULIB) user/user.ld | $(TOOLDEP)
 	$(TLD) -T user/user.ld -z max-page-size=4096 -o $@ $(UCORE:%=$(B)/user/lib/%.o) $(B)/user/mail/mail.o $(B)/user/mail/mime.o $(ULIB)
@@ -219,7 +226,7 @@ $(B)/user/atlas/%.o: user/atlas/%.c user/atlas/draw.h user/atlas/atlas.h user/li
 	@mkdir -p $(@D)
 	$(TCC) $(UCFLAGS) -c $< -o $@
 $(B)/user/atlas/icons.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS)) -Os   # (shapes: it computes with fractions; each drawn once)
-$(foreach f,setup inst cam repo pins settings mail,$(B)/user/atlas/$(f).o): UCFLAGS += -Os   # (screens with little to draw: small, not fast)
+$(foreach f,setup inst cam repo pins settings mail files,$(B)/user/atlas/$(f).o): UCFLAGS += -Os   # (screens with little to draw: small, not fast)
 $(B)/user/atlas/igfx.o: UCFLAGS += -Os      # (runs once, its time the hardware's waits: small, not fast)
 user/atlas/font.c: tools/mkfont.py
 	python3 tools/mkfont.py $@
@@ -996,7 +1003,7 @@ llm-neon-test: $(SICC)
 # HTTPS) on each other kind of card, MACHINE:CARD (x86-64: the default cards
 # of QEMU's "pc" and "q35", virtio 1.0 without the legacy interface; arm64:
 # virtio on PCIe, what "-nic user" gives on virt).
-NET_CRYPTO := lib/sha2.c lib/sha1.c user/wifi/wpa.c lib/aead.c lib/aes.c lib/x25519.c lib/pubkey.c lib/chacha20.c lib/string.c
+NET_CRYPTO := lib/sha2.c lib/sha1.c lib/md5.c user/wifi/wpa.c lib/aead.c lib/aes.c lib/x25519.c lib/pubkey.c lib/chacha20.c lib/string.c
 $(B)/host/net-crypto-test: tests/net/crypto.c $(NET_CRYPTO) include/mk/crypto.h
 	@mkdir -p $(@D)
 	gcc $(HOSTCFLAGS) -o $@ tests/net/crypto.c $(NET_CRYPTO)
@@ -1027,6 +1034,13 @@ ssh-test: all
 	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
 	python3 tools/sshtest.py $(SMP) $(B)/host $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) -display none -vga none -serial stdio
 .PHONY: ssh-test
+
+# files-test: /bin/files against an FTP and an SMB2 server on the host
+# (tools/ftpserver.py, tools/smbserver.py), files compared byte for byte there
+files-test: all $(B)/host/fsck.siefs
+	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
+	python3 tools/filestest.py $(SMP) $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) -display none -vga none -serial stdio
+.PHONY: files-test
 
 # mail-test: Mail (the window and /bin/mail) against a mail server on the host
 # (tools/mailserver.py: IMAP, POP3, SMTP over TLS; a test CA on the test disk only)

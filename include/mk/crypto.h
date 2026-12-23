@@ -64,6 +64,15 @@ void sha1(uint8_t out[20], const void *in, size_t n);
  * passphrase to key (4096 rounds) and its handshake MICs. */
 void hmac_sha1(uint8_t out[20], const void *key, size_t klen, const void *in, size_t n);
 void pbkdf2_sha1(uint8_t *out, size_t olen, const void *pw, size_t plen, const void *salt, size_t slen, int rounds);
+/* MD5 and MD4 (md5.c), and HMAC-MD5: only for SMB's NTLMv2 login (the NT
+ * hash is MD4, its proofs HMAC-MD5). Broken hashes: nothing else uses them. */
+typedef struct { uint32_t h[4]; uint8_t buf[64]; size_t fill; uint64_t total; int md4; } md5_t;
+void md5_init(md5_t *m, int md4);
+void md5_update(md5_t *m, const void *in, size_t n);
+void md5_final(md5_t *m, uint8_t out[16]);
+void md5(uint8_t out[16], const void *in, size_t n);
+void md4(uint8_t out[16], const void *in, size_t n);
+void hmac_md5(uint8_t out[16], const void *key, size_t klen, const void *in, size_t n);
 /* HMAC (RFC 2104) and HKDF (RFC 5869) over those hashes. */
 typedef struct { sha_t inner, outer; } hmac_t;
 void hmac_init(hmac_t *h, int alg, const void *key, size_t klen);

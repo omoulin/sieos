@@ -121,7 +121,7 @@ static void geometry(void)
 
 /* ---- Menus: one at a time; entries with an icon, separators. */
 enum { A_SEP = 1, A_TERM, A_SIA, A_FILES, A_EDITOR, A_SETTINGS, A_PINS, A_RUNAPP, A_WINDOW, A_LOGOUT,
-       A_MIN, A_ZOOM, A_SENDWS, A_CLOSE, A_SLEEP, A_LOCK };
+       A_MIN, A_ZOOM, A_SENDWS, A_CLOSE, A_SLEEP, A_LOCK, A_CALL };
 #define MAXMENT 40
 #define MENH 36
 #define MENSEP 12
@@ -130,6 +130,9 @@ static struct {
     char title[48];
     struct { char label[48], arg[160]; int act, icon; } e[MAXMENT];
 } mn;
+static void (*menu_fn)(int);             /* A_CALL's: a window's own menu */
+static int mods;                         /* the keys held: 1 Shift, 2 Ctrl (from EV_RAWKEY) */
+int atlas_mods(void) { return mods; }
 
 /* A name typed in a small box (the editor's untitled file, saved). */
 static struct { int on; char title[48], buf[32]; } pr;
@@ -1141,7 +1144,7 @@ static long open_term(const char *pw)
     long pid = atlas_auth(&m);
     wipe(req, sizeof req);
     if (pid < 0) { free(ring); return pid; }
-    if (++next_chan == MAIL_CHAN) next_chan++;           /* (that one is Mail's) */
+    if (++next_chan == MAIL_CHAN) next_chan += 3;        /* (that one is Mail's, the next two Files') */
     term_t *w = &terms[t];
     memset(w, 0, sizeof *w);
     w->ring = ring;
@@ -1180,7 +1183,7 @@ static void close_win(int w)
     if (w == W_EDIT && !edit_close_window()) { strlcpy(toast, "Not saved: close it again to discard.", sizeof toast); settle(); return; }
     if (w == W_SIA) { sia_on = 0; say("atlas: assistant closed\n"); }
     if (w == W_SET) { set_on = 0; settings_close(); say("atlas: settings closed\n"); }
-    if (w == W_FILES) { files_on = 0; say("atlas: files closed\n"); }
+    if (w == W_FILES) { files_on = 0; files_close(); say("atlas: files closed\n"); }
     if (w == W_PINS) { pins_on = 0; pins_close(); say("atlas: pins closed\n"); }
     if (w == W_REPO) { repo_on = 0; repo_close(); say("atlas: git closed\n"); }
     if (w == W_MAIL) { mail_close(); say("atlas: mail closed\n"); }
@@ -1212,6 +1215,7 @@ static void logout(void)
     pins_logout();
     settings_close();
     mail_close();
+    files_close();
     client_logout();
     nitems = 0;
     mode = GREETER; locked = 0;
@@ -1538,6 +1542,16 @@ static void menu_show(int x, int y)
     redraw();
 }
 
+/* A window's own menu (files.c): its entries call fn(id). */
+void atlas_menu_begin(const char *title, void (*fn)(int id)) { menu_new(title, -1); menu_fn = fn; }
+void atlas_menu_item(const char *label, int id)
+{
+    char a[12];
+    a[num(a, id < 0 ? 0 : id)] = 0;
+    menu_add(label, label[0] ? A_CALL : A_SEP, a, -1);
+}
+void atlas_menu_show(int x, int y) { menu_show(x, y); }
+
 static void menu_starters(void)                          /* what every start menu begins with */
 {
     menu_add("Terminal", A_TERM, 0, I_TERM);
@@ -1653,6 +1667,7 @@ static void menu_do(int k)
     case A_WINDOW: { int v = 0; for (const char *p = arg; *p; p++) v = v * 10 + *p - '0'; show_win(v); settle(); return; }
     case A_LOGOUT: logout(); redraw(); return;
     case A_LOCK: lock(); return;
+    case A_CALL: if (menu_fn) menu_fn((int)strnum(arg)); settle(); return;
     case A_SLEEP: lock(); say("atlas: sleep\n"); power(POWER_SLEEP); return;
     case A_MIN: min_win(w); settle(); return;
     case A_ZOOM: wm_toggle_max(w); settle(); return;
@@ -1823,6 +1838,7 @@ static void key(int c)
     if (focus >= W_CLIENT0 && !strip_on && (c == 6 || c == 22)) { client_key(focus, c); return; }      /* Ctrl+F, Ctrl+V: other programs' own */
     if (c == 0 || c == 6) { strip_on = 1; mn.on = 0; search(); say("atlas: strip\n"); redraw(); return; }   /* Ctrl+Space, Ctrl+F */
     if (c == 20) { new_term(); return; }                                                                  /* Ctrl+T */
+    if (c == 22 && focus == W_FILES && !strip_on) { if (files_key(c)) settle(); return; }                  /* Ctrl+V: Files' own */
     if (c == 22) { paste(); return; }                                                                     /* Ctrl+V */
     if (c >= KEY_C1 && c < KEY_C1 + WM_NWS) { wm_switch(c - KEY_C1); focus = wm_top(); strip_on = 0; settle(); return; }   /* Ctrl+1..4 */
     if (c == 23 && focus != W_EDIT) { close_win(focus); return; }                                         /* Ctrl+W (the editor: its tab) */                                                            /* Ctrl+W */
@@ -1993,6 +2009,7 @@ static void mouse(const con_event_t *e)
         if (k == H_DBAPP) { app_menu(hit[i].arg, x, y); return; }
         if (k == H_DBMENU) { main_menu(); return; }
         if (k == H_DESK && hit[i].arg == 0) { desk_menu(x, y); return; }
+        if (k == H_FILE) { focus_win(W_FILES); files_menu(hit[i].arg, x, y); if (!mn.on) settle(); return; }
         redraw();
         return;
     }
@@ -2107,6 +2124,7 @@ int main(int argc, char **argv)
                 if (repo_ended(pid, st) && mode == SESSION && repo_on) settle();   /* (new rows to click: their places logged) */
                 if (inst_ended(pid, st) && mode == SESSION && inst_on) settle();
                 mail_ended(pid);                         /* (or Mail's helper) */
+                files_ended(pid);                        /* (or one of Files') */
             }
             if (closed && mode == SESSION) { rescan(); settle(); }
             continue;
@@ -2124,7 +2142,11 @@ int main(int argc, char **argv)
                 if (drag_on && drag == D_WIN && i + 1 < n && e->type == EV_MOUSE && e[1].type == EV_MOUSE &&
                     e->buttons == e[1].buttons) continue;   /* (a window that moves: only where it is now) */
                 if (e->type == EV_KEY) key(e->code);
-                else if (e->type == EV_RAWKEY) { if (mode == SESSION && !locked && !pr.on && !strip_on && focus >= W_CLIENT0) client_rawkey(focus, e->code); }
+                else if (e->type == EV_RAWKEY) {
+                    int sc = e->code & ~(RAW_UP | RAW_EXT), bit = sc == 0x2A || sc == 0x36 ? 1 : sc == 0x1D ? 2 : 0;
+                    if (bit) mods = e->code & RAW_UP ? mods & ~bit : mods | bit;
+                    if (mode == SESSION && !locked && !pr.on && !strip_on && focus >= W_CLIENT0) client_rawkey(focus, e->code);
+                }
                 else mouse(e);
             }
             continue;
@@ -2198,6 +2220,10 @@ int main(int argc, char **argv)
         }
         if (m.w[0] >= ATLAS_WIN_OPEN && m.w[0] <= ATLAS_WIN_CARD) {   /* another program's window (client.c) */
             client_msg(from, &m, buf, mode == SESSION ? uid : -1);
+            continue;
+        }
+        if (m.w[3] == FILES_CHAN || m.w[3] == FILES_CHAN + 1) {   /* Files' helpers, as the user */
+            if (m.uid == uid && mode == SESSION) { if (files_console(from, &m, buf) && files_on) settle(); } else reply_val(from, -EIO);
             continue;
         }
         if (m.w[3] == MAIL_CHAN) {                       /* Mail's helper, as the user */
