@@ -40,6 +40,23 @@ tls_t *tls_connect(long sock, const char *host, int flags, long *err);
  * all zeros, the usual check; else that certificate only, whoever signed it.
  * Refused: pin <- the server's (to show it). */
 tls_t *tls_open(long sock, const char *host, int flags, uint8_t *pin, long *err);
+/* All of it: the records go through io (not a socket) when it is set
+ * (OpenVPN's control channel: user/vpn); a client certificate, if the server
+ * asks for one: certs (ours first), and sign, which signs a hash with its
+ * key for a TLS signature scheme (0x0403 ECDSA P-256 SHA-256, 0x0503,
+ * 0x0804 RSA-PSS SHA-256, 0x0401 RSA PKCS #1 SHA-256, 0x0501) -> the
+ * signature's length, or -1. keytype (X509_*) says which schemes. */
+typedef struct {
+    long sock;
+    long (*io)(void *ctx, int write, void *buf, size_t n, unsigned timeout_ms);   /* -> bytes or -error */
+    void *ctx;
+    const char *host;
+    int flags;
+    uint8_t *pin;
+    const uint8_t **certs; const size_t *lens; int ncerts, keytype;
+    long (*sign)(void *ctx, unsigned scheme, const uint8_t *hash, size_t hlen, uint8_t *sig);
+} tls_cfg_t;
+tls_t *tls_start(const tls_cfg_t *c, long *err);
 long tls_write(tls_t *t, const void *buf, size_t n);
 long tls_read(tls_t *t, void *buf, size_t n, unsigned timeout_ms);       /* 0: closed */
 void tls_close(tls_t *t);                                                /* also closes the socket */
@@ -97,5 +114,9 @@ int x509_host(const x509_t *c, const char *host);                       /* 0: va
  * now: 0, or -1 with a reason in why. */
 int x509_verify_chain(const uint8_t **certs, const size_t *lens, int n, const char *host,
                       int64_t now, const char *roots_path, const char **why);
+/* The same against roots given (DER certificates one after the other);
+ * host 0: any name. */
+int x509_verify_roots(const uint8_t **certs, const size_t *lens, int n, const char *host,
+                      int64_t now, const uint8_t *roots, size_t rlen, const char **why);
 int ecdsa_der_verify(int curve, const uint8_t *pub, size_t publen, int alg, const uint8_t *hash,
                      const uint8_t *der, size_t dlen);

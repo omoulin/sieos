@@ -21,6 +21,15 @@ void blake2b_update(blake2b_t *s, const void *in, size_t n);
 void blake2b_final(blake2b_t *s, void *out);
 void blake2b(void *out, size_t outlen, const void *in, size_t n);
 
+/* ---- BLAKE2s (32-bit words, 64-byte blocks): digests of 1 to 32 bytes,
+ * optionally keyed; HMAC over BLAKE2s-256 (WireGuard). */
+typedef struct { uint32_t h[8]; uint64_t t; uint8_t b[64]; size_t c, outlen; } blake2s_t;
+void blake2s_init(blake2s_t *s, size_t outlen, const void *key, size_t keylen);
+void blake2s_update(blake2s_t *s, const void *in, size_t n);
+void blake2s_final(blake2s_t *s, void *out);
+void blake2s(void *out, size_t outlen, const void *key, size_t keylen, const void *in, size_t n);
+void hmac_blake2s(uint8_t out[32], const void *key, size_t klen, const void *in, size_t n);
+
 /* ---- ChaCha20: one 64-byte block of keystream for (key, counter, nonce). */
 void chacha20_block(const uint32_t key[8], uint32_t counter, const uint32_t nonce[3], uint8_t out[64]);
 
@@ -137,6 +146,13 @@ int rsa_verify_pkcs1(const uint8_t *n, size_t nlen, const uint8_t *e, size_t ele
                      int alg, const uint8_t *hash, const uint8_t *sig, size_t slen);
 int rsa_verify_pss(const uint8_t *n, size_t nlen, const uint8_t *e, size_t elen,
                    int alg, const uint8_t *hash, const uint8_t *sig, size_t slen);
+/* Signing (a TLS client certificate, user/vpn): RSA with the private
+ * exponent d, PKCS #1 v1.5 or PSS (salt: as long as the hash), sig as long
+ * as n; ECDSA with the random k (never twice), r and s L bytes each. */
+int rsa_sign(const uint8_t *n, size_t nlen, const uint8_t *d, size_t dlen, int alg, const uint8_t *hash,
+             int pss, const uint8_t *salt, uint8_t *sig);
+int ecdsa_sign(int curve, const uint8_t *priv, const uint8_t *k, const uint8_t *hash, size_t hlen,
+               uint8_t *r, uint8_t *s);
 
 /* ---- Bluetooth pairing (btcrypt.c; Core spec Vol 3 Part H 2.2): the
  * functions the host computes, every value little-endian as SMP sends it.

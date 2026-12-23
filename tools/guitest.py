@@ -202,7 +202,7 @@ def drain(t=0.4):
 def latest(prefix, name=None):
     """The place last logged by "atlas: dbg PREFIX NAME at X Y" (with /tmp/atlas.debug) -> (x, y)."""
     drain()
-    text = full.decode(errors="replace")
+    text = full[:full.rfind(b"\n") + 1].decode(errors="replace")   # (whole lines: the last may still be coming)
     k = text.rfind(f"atlas: dbg {prefix} {name} at " if name else f"atlas: dbg {prefix} at ")
     if k < 0:
         fail(f"no place logged for {prefix} {name}")
@@ -889,7 +889,7 @@ time.sleep(0.5)
 
 def page(name):
     """Settings' sidebar: show that section (S_PAGE + its number)."""
-    click(*latest("set", str(180 + ["Screen", "Look", "Mouse", "Sound", "Keyboard", "Power", "Network", "Firewall", "Bluetooth", "Assistant"].index(name))))
+    click(*latest("set", str(180 + ["Screen", "Look", "Mouse", "Sound", "Keyboard", "Power", "Network", "Firewall", "VPN", "Bluetooth", "Assistant"].index(name))))
     time.sleep(0.4)
 
 page("Mouse")
@@ -1023,6 +1023,38 @@ click(*latest("set", "73")); type_text("rootpass1")
 click(*latest("set", "342"))
 wait("atlas: settings: firewall on, ping on, 1 rules -> 0")
 print("ok: Settings: Firewall: a rule added (allow in TCP 8080 from 10.0.2.0/24, root's password), kept in /etc/firewall.conf, removed")
+
+page("VPN")                                        # a WireGuard file added, connecting (nobody answers), removed
+import base64
+key = lambda: base64.b64encode(os.urandom(32)).decode()
+for l in ("[Interface]", f"PrivateKey = {key()}", "Address = 10.9.0.2/24", "[Peer]", f"PublicKey = {key()}",
+          "Endpoint = 10.0.2.2:51820", "AllowedIPs = 10.9.0.0/24"):
+    send(f'echo "{l}" >> /tmp/office.conf'); time.sleep(0.1)
+send("cat /tmp/office.conf"); expect("Endpoint = 10.0.2.2:51820")
+def vpn_do(button, field=None):
+    if field: click(*latest("set", "77")); type_text(field)
+    click(*latest("set", "73")); type_text("rootpass1")
+    click(*latest("set", button))
+vpn_do("393", "/tmp/none.conf")
+wait("atlas: settings: vpn: /tmp/none.conf: cannot read it")
+time.sleep(0.4)
+click(*latest("set", "77")); type_text("\b" * 14)
+vpn_do("393", "/tmp/office.conf")
+wait("atlas: settings: vpn: office kept (WireGuard)")
+time.sleep(0.4)
+vpn_do("390")
+wait("atlas: settings: vpn connect office")
+send("vpn"); expect("office (WireGuard): ")
+time.sleep(1)
+shot("29-vpn")
+vpn_do("391")
+wait("atlas: settings: vpn disconnected")
+send("vpn"); expect("vpn: not connected")
+time.sleep(0.4)
+vpn_do("392")
+wait("atlas: settings: vpn: office removed")
+send("vpn list"); expect("no connections")
+print("ok: Settings: VPN: a missing file refused, a WireGuard file added, connecting, disconnected, removed (root's password)")
 
 
 # ---- the lock screen (Super+L): the session behind it, alice's password opens it

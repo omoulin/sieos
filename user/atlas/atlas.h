@@ -178,6 +178,8 @@ extern acpi_status_t atlas_power;                     /* (atlas.c) battery, AC, 
 extern int atlas_lid_sleep;                           /* the lid closed: sleep (1) or the screen off (0) */
 #define ATLAS_REVERT 104                              /* message: a new screen size was not kept */
 #define ATLAS_BT 106                                  /* message: Bluetooth's ticker (a scan or a pairing goes on) */
+#define VPN_CHAN 9996                                 /* /bin/vpn (import, remove), run as root for the VPN page: console "atlas#VPN_CHAN" */
+int  settings_vpn_con(long from, msg_t *m, const char *data);   /* CON_* from it -> 1 if it was its channel */
 int  settings_bt_tick(void);                          /* ATLAS_BT: 1 if the window must be drawn again */
 void settings_init(long atlas_port);
 void settings_open(void);                             /* (shown: what is set now) */

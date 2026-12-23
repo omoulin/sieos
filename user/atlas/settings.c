@@ -25,6 +25,9 @@
  *              a new one (allow or block, in or out, TCP/UDP/any, a port or
  *              a range, an address or a network), what it blocked last; the
  *              network server keeps them (docs/net.md). Root's password unless root.
+ *   VPN        the tunnel's state, the connections kept in /etc/vpn: Connect,
+ *              Disconnect, Remove; a WireGuard or OpenVPN file added; /bin/vpn
+ *              does the work (docs/vpn.md). Root's password unless root.
  *   Assistant  sia's model: the local one, or an online one with an
  *              OpenAI-compatible API (server URL, model name, API key). A
  *              system setting: root's password is asked unless root is
@@ -42,8 +45,9 @@ enum { S_BODY, S_SIZE = 10, S_SPEED = 30, S_HAND = 40, S_WHEEL = 50, S_SIA = 60,
        S_APPLY = 80, S_KEEP = 90, S_BACK, S_LOOK = 100, S_ZOOM = 110, S_NIGHT = 120, S_BRIGHT = 130, S_OUT = 140, S_KBL = 150, S_KBLC = 160, S_LID = 170,
        S_PAGE = 180, S_WSCAN = 200, S_WNET = 210, S_WJOIN = 250, S_WFORGET,
        S_BPOW = 260, S_BSCAN = 262, S_BPAIR, S_BFORGET, S_BYES, S_BNO, S_BCONN, S_BDEV = 270, S_VOL = 300,
-       S_FWON = 330, S_FWPING = 332, S_FWACT = 334, S_FWDIR = 336, S_FWPROTO = 338, S_FWADD = 341, S_FWDEL, S_FWRULE = 350 };
-enum { F_URL, F_MODEL, F_KEY, F_ROOTPW, F_WPASS, F_FWPORT, F_FWADDR, NF };
+       S_FWON = 330, S_FWPING = 332, S_FWACT = 334, S_FWDIR = 336, S_FWPROTO = 338, S_FWADD = 341, S_FWDEL, S_FWRULE = 350,
+       S_VUP = 390, S_VDOWN, S_VDEL, S_VADD, S_VSEL = 400 };
+enum { F_URL, F_MODEL, F_KEY, F_ROOTPW, F_WPASS, F_FWPORT, F_FWADDR, F_VFILE, F_VUSER, F_VPASS, NF };   /* (S_FIELD + NF: S_APPLY at most) */
 
 static const int sizes[][2] = { { 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 } };
 #define NSIZE (int)(sizeof sizes / sizeof sizes[0])
@@ -82,6 +86,12 @@ static net_fw_t fwst;
 static int fw_have, fw_sel = -1, fw_allow = 1, fw_out, fw_proto;   /* fw_proto: 0 TCP, 1 UDP, 2 any */
 static char frule[NET_FW_MAX][64];
 
+/* The VPN section's: the tunnel (NET_TUN), the connections in /etc/vpn, the one picked. */
+#define NVPN 12
+static net_tun_t vst;
+static char vname[NVPN][32];
+static int vkind[NVPN], vn, vsel = -1, vwait;         /* vwait: half seconds to follow a connection */
+
 void settings_init(long atlas_port) { port = atlas_port; }
 
 /* The Bluetooth server, only if it runs (none: no adapter). */
@@ -101,6 +111,7 @@ static void bt_refresh(void)
     bt_n = n > 0 ? (int)n : 0;
     if (bt_sel >= bt_n) bt_sel = -1;
     bt_busy = bt_have && (bst.scanning || bst.pair == BTP_BUSY || bst.pair == BTP_CONFIRM || bst.pair == BTP_PASSKEY || bt_wait-- > 0);
+    bt_busy |= vwait > 0;
 }
 static void bt_ticker(void *a)                           /* twice a second while something goes on */
 {
@@ -110,7 +121,8 @@ static void bt_ticker(void *a)                           /* twice a second while
 }
 static void bt_follow(void) { bt_refresh(); if (!bt_ticking) { bt_ticking = 1; thread_start(bt_ticker, 0, 4096); } }
 static long audio_call(uint64_t op, uint64_t v);
-int settings_bt_tick(void) { bt_refresh(); if (vol >= 0) audio_call(AUDIO_OUT, AUDIO_ASK); return 1; }   /* (headphones: a new output) */
+static void vpn_refresh(void);
+int settings_bt_tick(void) { vpn_refresh(); bt_refresh(); if (vol >= 0) audio_call(AUDIO_OUT, AUDIO_ASK); return 1; }   /* (headphones: a new output) */
 
 /* The audio server (it starts when first used): its volume; its outputs
  * (names, one a line). */
@@ -164,6 +176,42 @@ static long fw_call(int set)
     return e < 0 ? e : (long)m.w[0];
 }
 
+/* The tunnel's state, and the connections kept (NAME.conf: WireGuard, NAME.ovpn). */
+static void vpn_refresh(void)
+{
+    static long np;
+    char was[32];
+    strlcpy(was, vsel >= 0 ? vname[vsel] : "", sizeof was);
+    msg_t m = { .w = { NET_TUN, NET_TUN_INFO }, .rbuf = &vst, .rlen = sizeof vst };
+    long e = call_named(&np, "net", &m, 1);
+    if (e < 0 || (long)m.w[0] < 0 || m.rlen != sizeof vst) memset(&vst, 0, sizeof vst);
+    if (vwait > 0) {                                     /* (until it is up, or failed) */
+        vwait--;
+        if (vst.pid && (!strcmp(vst.state, "connected") || !memcmp(vst.state, "error", 5))) vwait = 0;
+        if (!vwait) say("atlas: settings: vpn %s: %s\n", vst.name, vst.state);
+    }
+    vn = 0; vsel = -1;
+    long h = fs_open("/etc/vpn", FS_RDONLY | FS_DIRECTORY, 0), n;
+    if (h < 0) return;
+    static char buf[2048];
+    char name[256];
+    uint64_t cs = 0, ino;
+    int type;
+    while ((n = fs_readdir(h, &cs, buf, sizeof buf)) > 0)
+        for (const char *p = buf; fs_dirent(&p, buf + n, &ino, &type, name); ) {
+            size_t l = strlen(name);
+            int wg = l > 5 && !strcmp(name + l - 5, ".conf");
+            if (vn == NVPN || l < 6 || l > 36 || (!wg && strcmp(name + l - 5, ".ovpn"))) continue;
+            name[l - 5] = 0;
+            strlcpy(vname[vn], name, sizeof vname[0]);
+            vkind[vn] = wg ? NET_TUN_WG : NET_TUN_OVPN;
+            if (!strcmp(name, was)) vsel = vn;
+            vn++;
+        }
+    fs_close(h);
+    if (vsel < 0 && vn == 1) vsel = 0;
+}
+
 static int starts(const char *s, const char *with) { while (*with) if (*s++ != *with++) return 0; return 1; }
 
 /* A "key=value" line of a small settings file -> val (empty if none). */
@@ -204,6 +252,9 @@ void settings_open(void)
     bt_refresh();
     fw_sel = -1;
     fw_call(0);
+    vsel = -1; vwait = 0;
+    vpn_refresh();
+    wipe(fields[F_VPASS], sizeof fields[0]);
     if (vol != -2) vol = port_find("audio") > 0 ? audio_vol(AUDIO_ASK) : -1;   /* (not started just for this) */
     if (vol >= 0) audio_call(AUDIO_OUT, AUDIO_ASK);
     kbl = (int)kbl_call(KBL_GET, 0, 0);
@@ -214,6 +265,7 @@ void settings_close(void)
 {
     wipe(fields[F_KEY], sizeof fields[0]);
     wipe(fields[F_ROOTPW], sizeof fields[0]);
+    wipe(fields[F_VPASS], sizeof fields[0]);
     field = -1;
 }
 
@@ -433,6 +485,98 @@ static void fw_remove(void)
     memmove(fwst.rule + fw_sel, fwst.rule + fw_sel + 1, (size_t)(fwst.nrules - fw_sel - 1) * sizeof fwst.rule[0]);
     fwst.nrules--; fw_sel = -1;
     fw_apply("Rule removed.");
+}
+
+/* ---- The VPN section's actions. /bin/vpn runs as root: in the background
+ * for a connection (its state is netd's to tell), on our console channel
+ * for the rest (what it says is shown). */
+static int has(const char *s, const char *w) { for (; *s; s++) if (starts(s, w)) return 1; return 0; }
+static void vpn_say(const char *s, int bad) { strlcpy(msg, s, sizeof msg); msg_err = bad; }
+static long vpn_run(const char *cmd, const char *arg, int con)
+{
+    char a[256], *p = a + strlcpy(a, "vpn ", 5);
+    p += strlcpy(p, cmd, 16);
+    for (; *arg && p < a + sizeof a - 1; arg++) *p++ = *arg == ' ' ? '\003' : *arg;    /* (a space in a word) */
+    *p = 0;
+    mk_spawn_t o = { .flags = con ? SPAWN_CONSOLE : SPAWN_PGROUP };
+    if (con) { strlcpy(o.console, "atlas#", sizeof o.console); num(o.console + 6, VPN_CHAN); }
+    long r = spawn_file("/bin/vpn", a, 0, 0, &o);
+    if (r < 0) vpn_say("Cannot start /bin/vpn.", 1);
+    return r;
+}
+static void vpn_down(void)
+{
+    static long np;
+    msg_t m = { .w = { NET_TUN, NET_TUN_DOWN } };
+    call_named(&np, "net", &m, 1);
+}
+static void vpn_connect(void)
+{
+    if (vsel < 0 || !check_root()) return;
+    if (vkind[vsel] == NET_TUN_OVPN && fields[F_VUSER][0]) {      /* NAME.auth: the user, the password */
+        char p[64], t[404];
+        size_t n = strlcpy(t, fields[F_VUSER], 200);
+        t[n++] = '\n'; n += strlcpy(t + n, fields[F_VPASS], 200); t[n++] = '\n';
+        strlcpy(p, "/etc/vpn/", sizeof p); strlcpy(p + 9, vname[vsel], 33); strlcpy(p + strlen(p), ".auth", 6);
+        long h = fs_open(p, FS_WRONLY | FS_CREAT | FS_TRUNC, 0600), r = h < 0 ? h : fs_write(h, 0, t, n);
+        if (h >= 0) fs_close(h);
+        wipe(t, sizeof t); wipe(fields[F_VPASS], sizeof fields[0]);
+        if (r < 0) { vpn_say("Could not keep the password.", 1); return; }
+        fields[F_VUSER][0] = 0;
+    }
+    if (vst.pid) vpn_down();
+    if (vpn_run("run -b ", vname[vsel], 0) < 0) return;
+    vpn_say("", 0);
+    say("atlas: settings: vpn connect %s\n", vname[vsel]);
+    vwait = 80; field = -1;
+    bt_follow();
+}
+static void vpn_disconnect(void)
+{
+    if (!check_root()) return;
+    vpn_down();
+    vwait = 0;
+    vpn_refresh();
+    vpn_say("Disconnected.", 0);
+    say("atlas: settings: vpn disconnected\n");
+}
+static void vpn_remove(void)
+{
+    if (vsel < 0 || !check_root()) return;
+    if (vst.pid && !strcmp(vst.name, vname[vsel])) vpn_down();
+    vpn_run("remove ", vname[vsel], 1);
+}
+static void vpn_add(void)
+{
+    const char *f = fields[F_VFILE];
+    char p[232];
+    if (!f[0]) { vpn_say("Which file? A WireGuard .conf or an OpenVPN .ovpn.", 1); field = F_VFILE; return; }
+    size_t n = f[0] == '~' ? strlcpy(p, atlas_home(), sizeof p) : f[0] == '/' ? 0 : strlcpy(p, atlas_home(), sizeof p - 1);
+    if (f[0] != '~' && f[0] != '/') p[n++] = '/';
+    if (n + strlen(f) >= sizeof p) { vpn_say("Too long a path.", 1); return; }
+    strlcpy(p + n, f + (f[0] == '~'), sizeof p - n);
+    if (check_root()) vpn_run("import ", p, 1);
+}
+int settings_vpn_con(long from, msg_t *m, const char *data)
+{
+    if ((int)m->w[3] != VPN_CHAN) return 0;
+    if (m->w[0] == CON_WRITE && m->uid == 0) {
+        static char line[100];
+        static size_t n;
+        for (uint64_t i = 0; i < m->rlen; i++) {
+            if (data[i] != '\n') { if (n < sizeof line - 1) line[n++] = data[i]; continue; }
+            line[n] = 0; n = 0;
+            vpn_refresh();
+            const char *t = line + (starts(line, "vpn: ") ? 5 : 0);
+            size_t l = strlen(t);
+            int ok = has(t, " kept (") || (l > 8 && !strcmp(t + l - 8, " removed"));
+            vpn_say(t, !ok);
+            if (ok) { fields[F_VFILE][0] = 0; field = -1; }
+            say("atlas: settings: vpn: %s\n", t);
+        }
+        reply_val(from, m->rlen);
+    } else reply_val(from, m->w[0] == CON_READ ? -EIO : 0);
+    return 1;
 }
 
 /* ---- The Bluetooth section's actions. */
@@ -822,6 +966,55 @@ static void sec_firewall(void)
     }
     cy += 10;
 }
+static void sec_vpn(void)
+{
+    char t[160], *p = t;
+    heading("VPN");
+    row_label("Tunnel");
+    if (vst.pid) { p += strlcpy(p, vst.name, 33); p += strlcpy(p, ": ", 3); strlcpy(p, vst.state, 97); }
+    else strlcpy(t, "Not connected.", sizeof t);
+    int bad = vst.pid && !memcmp(vst.state, "error", 5);
+    if (fits(42)) dl_text(cx, cy + 10, t, strlen(t), SF(2), bad ? C_ERR : C_TXT, cx, cy, X1 - 20, cy + 42);
+    cy += vst.ip ? 40 : ROW;
+    if (vst.ip) {                                        /* its address, what goes through it, the traffic */
+        int all = 0;
+        for (int i = 0; i < vst.nroutes && i < 16; i++) all |= !vst.route[i][1];
+        p = t;
+        for (int k = 3; k >= 0; k--) { p += num(p, vst.ip >> (8 * k) & 255); if (k) *p++ = '.'; }
+        p += strlcpy(p, all ? ", all traffic. In " : ", its networks only. In ", 28);
+        p += num(p, (long)(vst.rx_bytes / 1000)); p += strlcpy(p, " KB, out ", 10);
+        p += num(p, (long)(vst.tx_bytes / 1000)); strlcpy(p, " KB.", 5);
+        if (fits(30)) label(cx, cy, t, 2, C_DIM);
+        cy += 44;
+    }
+    if (vn) {
+        static const char *names[NVPN];
+        for (int i = 0; i < vn; i++) names[i] = vname[i];
+        choices("Connections", names, vn, vsel, S_VSEL);
+        if (vsel >= 0) {
+            if (vkind[vsel] == NET_TUN_OVPN) {
+                text_field("User", F_VUSER, 0, "only if the server asks (then kept)");
+                text_field("Password", F_VPASS, 1, 0);
+            }
+            if (fits(42)) {
+                int on = vst.pid && !strcmp(vst.name, vname[vsel]) && !bad;    /* (in one place: nothing moves) */
+                int x = pill(cx, cy, on ? "Disconnect" : "Connect", !on, H_SET, on ? S_VDOWN : S_VUP);
+                int y = pill(x + 10, cy, "Remove", 0, H_SET, S_VDEL);
+                if (atlas_debug) { say("atlas: dbg set %d at %d %d\n", on ? S_VDOWN : S_VUP, cx + 40, cy + 21);
+                    say("atlas: dbg set %d at %d %d\n", S_VDEL, y - 40, cy + 21); }
+            }
+            cy += ROW;
+        }
+    }
+    text_field("Add a file", F_VFILE, 0, "~/office.conf (WireGuard) or .ovpn (OpenVPN)");
+    if (atlas_uid() != 0) text_field("Root's password", F_ROOTPW, 1, "needed for all of these");
+    if (fits(42)) {
+        int ax = pill(cx, cy, "Add", !vn, H_SET, S_VADD);
+        if (atlas_debug) say("atlas: dbg set %d at %d %d\n", S_VADD, cx + 30, cy + 21);
+        if (msg[0]) dl_text(ax + 20, cy + 10, msg, strlen(msg), SF(2), msg_err ? C_ERR : C_ACCT, ax, cy, X1 - 20, cy + 42);
+    }
+    cy += ROW;
+}
 static void sec_assistant(void)
 {
     char t[64];
@@ -844,11 +1037,11 @@ static void sec_assistant(void)
     if (fits(30)) label(lx, cy, t, 2, C_DIM);
     cy += 40;
 }
-enum { P_SCREEN, P_LOOK, P_MOUSE, P_SOUND, P_KEYBOARD, P_POWER, P_NETWORK, P_FIREWALL, P_BLUETOOTH, P_ASSISTANT, NPAGE };
+enum { P_SCREEN, P_LOOK, P_MOUSE, P_SOUND, P_KEYBOARD, P_POWER, P_NETWORK, P_FIREWALL, P_VPN, P_BLUETOOTH, P_ASSISTANT, NPAGE };
 static const struct { const char *name; void (*draw)(void); } pages[NPAGE] = {
     { "Screen", sec_screen }, { "Look", sec_look }, { "Mouse", sec_mouse }, { "Sound", sec_sound },
     { "Keyboard", sec_keyboard }, { "Power", sec_power }, { "Network", sec_network },
-    { "Firewall", sec_firewall }, { "Bluetooth", sec_bluetooth }, { "Assistant", sec_assistant },
+    { "Firewall", sec_firewall }, { "VPN", sec_vpn }, { "Bluetooth", sec_bluetooth }, { "Assistant", sec_assistant },
 };
 static int page_shown(int i)             /* (a keyboard light the USB server drives; a laptop) */
 {
@@ -923,7 +1116,7 @@ int settings_click(int kind, int arg)
     else if (arg >= S_ZOOM && arg < S_ZOOM + NZOOM) atlas_zoom(zooms[arg - S_ZOOM]);
     else if (arg >= S_NIGHT && arg < S_NIGHT + 3) atlas_look(arg - S_NIGHT);
     else if (arg >= S_VOL && arg < S_VOL + 21) vol = audio_vol(arg > S_VOL ? 5 * (arg - S_VOL) : AUDIO_MUTE | (vol < 0 ? 80 : vol & 0xFF));
-    else if (arg >= S_PAGE && arg < S_PAGE + NPAGE) { page = arg - S_PAGE; scroll = 0; field = -1; if (page == P_FIREWALL) fw_call(0); }
+    else if (arg >= S_PAGE && arg < S_PAGE + NPAGE) { page = arg - S_PAGE; scroll = 0; field = -1; msg[0] = 0; if (page == P_FIREWALL) fw_call(0); if (page == P_VPN) vpn_refresh(); }
     else if (arg >= S_OUT && arg < S_OUT + nouts) audio_call(AUDIO_OUT, arg - S_OUT);
     else if (arg >= S_KBL && arg < S_KBL + 3) kbl_set(arg - S_KBL, kbl_rgb);
     else if (arg >= S_KBLC && arg < S_KBLC + KBL_NCOL) kbl_set(kbl > 0 ? kbl : KBL_HIGH, kcol[arg - S_KBLC].rgb);
@@ -948,6 +1141,11 @@ int settings_click(int kind, int arg)
     else if (arg >= S_FWRULE && arg < S_FWRULE + fwst.nrules) { fw_sel = arg - S_FWRULE == fw_sel ? -1 : arg - S_FWRULE; msg[0] = 0; }
     else if (arg == S_FWADD) fw_add();
     else if (arg == S_FWDEL) fw_remove();
+    else if (arg >= S_VSEL && arg < S_VSEL + vn) { vsel = arg - S_VSEL; msg[0] = 0; fields[F_VUSER][0] = 0; wipe(fields[F_VPASS], sizeof fields[0]); vpn_refresh(); }
+    else if (arg == S_VUP) vpn_connect();
+    else if (arg == S_VDOWN) vpn_disconnect();
+    else if (arg == S_VDEL) vpn_remove();
+    else if (arg == S_VADD) vpn_add();
     else if (arg == S_APPLY) apply_sia();
     else if (arg == S_BODY) field = -1;
     return 1;
@@ -955,10 +1153,11 @@ int settings_click(int kind, int arg)
 
 static int field_shown(int f)            /* (on the page shown, when paged) */
 {
-    if (f == F_ROOTPW) return atlas_uid() != 0 && (!paged || page == P_ASSISTANT || page == P_FIREWALL);
+    if (f == F_ROOTPW) return atlas_uid() != 0 && (!paged || page == P_ASSISTANT || page == P_FIREWALL || page == P_VPN);
     if (f <= F_KEY) return remote && (!paged || page == P_ASSISTANT);
     if (f == F_WPASS) return wifi_sel >= 0 && (!paged || page == P_NETWORK);
-    return !paged || page == P_FIREWALL;
+    if (f == F_VUSER || f == F_VPASS) return vsel >= 0 && vkind[vsel] == NET_TUN_OVPN && (!paged || page == P_VPN);
+    return !paged || page == (f == F_VFILE ? P_VPN : P_FIREWALL);
 }
 
 /* Keys: typing goes to the field in focus; Tab: the next field; Enter: Apply. */
@@ -974,8 +1173,9 @@ int settings_key(int c)
         }
     }
     else if (c == 27) field = -1;
-    else if (c == '\n') { if (field == F_WPASS) wifi_join(); else if (field >= F_FWPORT) fw_add();
-                         else if (field == F_ROOTPW && page == P_FIREWALL) field = -1; else apply_sia(); }
+    else if (c == '\n') { if (field == F_WPASS) wifi_join(); else if (field == F_VFILE) vpn_add(); else if (field >= F_VUSER) vpn_connect();
+                         else if (field >= F_FWPORT) fw_add();
+                         else if (field == F_ROOTPW && (page == P_FIREWALL || page == P_VPN)) field = -1; else apply_sia(); }
     else if (c == '\b') { if (n) f[n - 1] = 0; }
     else if (c >= 32 && c < 127 && n + 1 < sizeof fields[0]) { f[n] = c; f[n + 1] = 0; }
     else return 0;

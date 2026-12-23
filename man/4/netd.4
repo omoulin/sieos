@@ -83,6 +83,14 @@ applied at once and kept in
 .BR firewall.conf (5)
 \-> 0.
 .TP
+.B NET_TUN
+the VPN tunnel, w[1] = NET_TUN_*. SET (root): sbuf = net_tun_t, its address,
+routes, DNS, state; w[2] = 1: the caller holds it from now on. WAIT, WRITE
+(its holder,
+.BR vpn (1)):
+packets out of the tunnel given, packets into it taken. DOWN: it ends.
+INFO: rbuf <\- net_tun_t. \-ESHUTDOWN: the caller does not hold it (any more).
+.TP
 .BR NET_FRAMES ", " NET_LINK
 (from a network driver) frames received, each a 16-bit length then the
 frame; the link came up or went down.
@@ -101,6 +109,7 @@ at every start; without it, only TCP port 22 is allowed in.
 .BR fetch (1),
 .BR firewall (1),
 .BR ping (1),
+.BR vpn (1),
 .BR firewall.conf (5),
 .BR vnet (4),
 .BR wifid (4)

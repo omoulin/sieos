@@ -39,10 +39,10 @@ UCFLAGS := $(CFLAGS) -Iuser/lib -Isiefs
 KCORE   := main mem task ipc syscall vm random kprintf   # kernel/: portable
 KOBJS   := $(KARCH_OBJS) $(KCORE) fmt string blake2b chacha20
 UCORE   := crt0 lib                     # in every program
-ULIBOBJ := fs date acct tty sig fmt string fdt pci virtio mbox gpio hidrep blake2b argon2 chacha20 sha2 aead aes x25519 ed25519 pubkey btcrypt net http tls x509 ssh sha1 zlib gpt fw md5   # the library: a program gets only what it uses
+ULIBOBJ := fs date acct tty sig fmt string fdt pci virtio mbox gpio hidrep blake2b argon2 chacha20 sha2 aead aes x25519 ed25519 pubkey btcrypt net http tls x509 ssh sha1 zlib gpt fw md5 blake2s   # the library: a program gets only what it uses
 ULIB    := $(B)/user/libsieos.a
 PROGS   := con usb vblk fs init         # boot modules: loaded by QEMU with the kernel
-BINS    := sh auth login acct svc atlas hello bench fsloop crash siastub ktest vnet netd fetch sia siad racey cc gfxhat gpiod gpio make ssh sshd git mail files audiod play   # programs on the disk, in /bin
+BINS    := sh auth login acct svc atlas hello bench fsloop crash siastub ktest vnet netd fetch sia siad racey cc gfxhat gpiod gpio make ssh sshd git mail files vpn audiod play   # programs on the disk, in /bin
 LINKS   := acct/passwd acct/su acct/useradd acct/userdel ssh/ssh-keygen play/rec play/vol   # other names of programs (symbolic links)
 NETLINKS := ping host nslookup ifconfig netstat traceroute nc firewall curl wget   # other names of /bin/fetch (docs/net.md)
 LINKS   += $(NETLINKS:%=fetch/%)
@@ -200,6 +200,17 @@ $(B)/files.elf: $(FILESOBJ:%=$(B)/user/files/%.o) $(UCORE:%=$(B)/user/lib/%.o) $
 $(B)/user/files/%.o: user/files/%.c user/files/files.h user/lib/net.h user/lib/mk.h include/mk/*.h $(TOOLDEP)
 	@mkdir -p $(@D)
 	$(TCC) $(UCFLAGS) -Os -c $< -o $@
+# VPN (user/vpn): the command (vpn.c), WireGuard (wg.c), OpenVPN (ovpn.c). It links
+# tls.c and pubkey.c with what only it needs (a client certificate: tlsfull.c,
+# pksign.c) in place of the library's tls.o and pubkey.o.
+VPNOBJ := vpn wg ovpn
+$(B)/vpn.elf: $(VPNOBJ:%=$(B)/user/vpn/%.o) $(B)/user/lib/tlsfull.o $(B)/user/lib/pksign.o $(UCORE:%=$(B)/user/lib/%.o) $(ULIB) user/user.ld | $(TOOLDEP)
+	$(TLD) -T user/user.ld -z max-page-size=4096 -o $@ $(UCORE:%=$(B)/user/lib/%.o) $(VPNOBJ:%=$(B)/user/vpn/%.o) $(B)/user/lib/tlsfull.o $(B)/user/lib/pksign.o $(ULIB)
+$(B)/user/vpn/%.o: user/vpn/%.c user/vpn/vpn.h user/lib/net.h user/lib/mk.h include/mk/*.h $(TOOLDEP)
+	@mkdir -p $(@D)
+	$(TCC) $(UCFLAGS) -Os -c $< -o $@
+$(B)/user/lib/tlsfull.o: user/lib/tls.c
+$(B)/user/lib/pksign.o: lib/pubkey.c
 # Mail (user/mail): the protocols (mail.c) and the message decoding (mime.c).
 $(B)/mail.elf: $(B)/user/mail/mail.o $(B)/user/mail/mime.o $(UCORE:%=$(B)/user/lib/%.o) $(ULIB) user/user.ld | $(TOOLDEP)
 	$(TLD) -T user/user.ld -z max-page-size=4096 -o $@ $(UCORE:%=$(B)/user/lib/%.o) $(B)/user/mail/mail.o $(B)/user/mail/mime.o $(ULIB)
@@ -1003,7 +1014,7 @@ llm-neon-test: $(SICC)
 # HTTPS) on each other kind of card, MACHINE:CARD (x86-64: the default cards
 # of QEMU's "pc" and "q35", virtio 1.0 without the legacy interface; arm64:
 # virtio on PCIe, what "-nic user" gives on virt).
-NET_CRYPTO := lib/sha2.c lib/sha1.c lib/md5.c user/wifi/wpa.c lib/aead.c lib/aes.c lib/x25519.c lib/pubkey.c lib/chacha20.c lib/string.c
+NET_CRYPTO := lib/sha2.c lib/sha1.c lib/md5.c lib/blake2s.c user/wifi/wpa.c lib/aead.c lib/aes.c lib/x25519.c lib/pksign.c lib/chacha20.c lib/string.c
 $(B)/host/net-crypto-test: tests/net/crypto.c $(NET_CRYPTO) include/mk/crypto.h
 	@mkdir -p $(@D)
 	gcc $(HOSTCFLAGS) -o $@ tests/net/crypto.c $(NET_CRYPTO)
@@ -1041,6 +1052,13 @@ files-test: all $(B)/host/fsck.siefs
 	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
 	python3 tools/filestest.py $(SMP) $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) -display none -vga none -serial stdio
 .PHONY: files-test
+
+# vpn-test: /bin/vpn against the Linux kernel's WireGuard and openvpn servers, in a
+# user and network namespace of the test's own (tools/vpntest.py; no root needed)
+vpn-test: all $(B)/host/fsck.siefs
+	rm -f $(B)/test.img && $(B)/host/mkfs.siefs -s 128M -L SIEOS -d $(B)/rootfs $(B)/test.img >/dev/null
+	python3 tools/vpntest.py $(SMP) $(B)/test.img $(subst $(B)/disk.img,$(B)/test.img,$(QEMU)) -display none -vga none -serial stdio
+.PHONY: vpn-test
 
 # mail-test: Mail (the window and /bin/mail) against a mail server on the host
 # (tools/mailserver.py: IMAP, POP3, SMTP over TLS; a test CA on the test disk only)

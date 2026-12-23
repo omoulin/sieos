@@ -2232,6 +2232,7 @@ int main(int argc, char **argv)
         }
         /* a terminal's shell: CON_WRITE / CON_READ / CON_ECHO, its window in w[3] */
         if (!m.uid && inst_con(from, &m, buf)) continue;   /* (the Install window's /bin/install, as root) */
+        if (!m.uid && settings_vpn_con(from, &m, buf)) { if (mode == SESSION) settle(); continue; }   /* (Settings > VPN's /bin/vpn, as root) */
         if ((m.uid == uid || !m.uid) && repo_con(from, &m, buf)) continue;   /* (the Git window's /bin/git) */
         term_t *t = 0;
         for (int i = 0; i < MAXTERM; i++) if (terms[i].used && terms[i].chan == (int)m.w[3]) t = &terms[i];

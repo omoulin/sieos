@@ -157,7 +157,8 @@ tour, file by file, with the crash and on-demand mechanisms:
 - **Network** ([docs/net.md](docs/net.md)): TCP/IP, DHCP, DNS, HTTP, TLS 1.3
   (and 1.2, ECDHE + AEAD only) with certificate checking; `fetch URL` (also `curl`, `wget`), `ping`,
   `host`, `ifconfig`, `netstat`, `traceroute`, `nc`; a firewall (`firewall`,
-  Settings > Firewall: incoming blocked unless allowed). The cards: virtio,
+  Settings > Firewall: incoming blocked unless allowed); a VPN client, WireGuard
+  and OpenVPN (`vpn`, Settings > VPN: [docs/vpn.md](docs/vpn.md)). The cards: virtio,
   Intel e1000/e1000e (any QEMU `-nic user` works).
 - **SSH** ([docs/ssh.md](docs/ssh.md)): `ssh`, `ssh-keygen` and `sshd`,
   interoperable with OpenSSH (Ed25519 keys, chacha20-poly1305).
@@ -245,6 +246,7 @@ about 15 times faster than gcc. It runs on SIEOS too, as `/bin/cc`, with
 | `make repo-test` | the package repository: `pkg search`, `install NAME`, `upgrade`, damaged packages refused |
 | `make pkg-gui-test` | the Packages window: install, upgrade, remove, root's password, a damaged package |
 | `make py-test` | `/bin/python`: its package (`pkg install` from a URL and a file, a damaged one refused, `pkg remove`), `-c`, scripts, files, modules, the prompt, sockets and TLS |
+| `make vpn-test` | `/bin/vpn` against the Linux kernel's WireGuard and real `openvpn` servers (no root needed) |
 | `make files-test` | `/bin/files` against an FTP and an SMB2 server on the host: files both ways and between them, checked byte for byte |
 | `make mail-test` | Mail (the window and `/bin/mail`) against IMAP, POP3 and SMTP servers on the host, over TLS |
 | `make pi4-test` | (ARCH=arm64) the boot and crash test on QEMU's Pi 4 |

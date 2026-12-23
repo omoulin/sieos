@@ -259,10 +259,47 @@ static void wpa(void)
     same("wpa new gtk", w.gtk, "afaeadacabaaa9a8a7a6a5a4a3a2a1a0");
 }
 
+/* BLAKE2s (RFC 7693) and HMAC over it (WireGuard), against Python's
+ * hashlib; RSA and ECDSA signing (a VPN's client certificate): PKCS #1 v1.5
+ * as OpenSSL signs, PSS and ECDSA through our own checks. */
+static void vpn_crypto(void)
+{
+    uint8_t d[32], in[200], key[32];
+    for (int i = 0; i < 200; i++) in[i] = (uint8_t)i;
+    for (int i = 0; i < 32; i++) key[i] = (uint8_t)i;
+    blake2s(d, 32, 0, 0, "abc", 3); same("blake2s abc", d, "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982");
+    blake2s(d, 32, key, 32, in, 200); same("blake2s keyed, 200 bytes", d, "13c88480a5d00d6c8c7ad2110d76a82d9b70f4fa6696d4e5dd42a066dcaf9920");
+    uint8_t x[64]; memset(x, 'x', 64);
+    blake2s(d, 16, 0, 0, x, 64); same("blake2s 16 bytes of one block", d, "e1d5fb352cad2589b30d4f38821b1608");
+    char kk[91]; for (int i = 0; i < 90; i++) kk[i] = "key"[i % 3];
+    hmac_blake2s(d, kk, 90, "The quick brown fox", 19); same("hmac-blake2s long key", d, "a38a1b3d468c30ff97c8c342c01fb29e196cc83c034143062b011b9a0f41f010");
+    hmac_blake2s(d, "k", 1, "", 0); same("hmac-blake2s empty", d, "34a2997fa3790e363b3937d29a9cb44401508853ab99eea57f8a91db8218de6f");
+    uint8_t n[128], dd[128], h[32], sig[128], salt[32], e[3] = { 1, 0, 1 };
+    unhex(n, "e4451f14c7178f127ce374e47b7c02ffada72804d3e28cab1f3d97cb33880c602ab3bf1516d8907148fdf36e0b8083d8e1c9198365cfb67e2268eee09e46f091ac733854ec666245e5c803f695621f0b0335b589c2bddc2c6dcdb07e4d5173be7ddc690bc0f332e5e3542fdc038d60c5e5089e0bb63a84f86bf2a85de5229ed3");
+    unhex(dd, "c747c8d09cd6e6629f80fb4594c038e5f9361aebcc06d603766c911e26c8b8f523927458f6eeed7ad8dc4b2e61003b1a9652b7e14c7abfb8f2556565d707db6fcb429bd8fe9e8c9ba719e65e35d48cc69b8346babfa254431565313fe92ceb0e3d387d6c914856546a88387f72e90221007d80ec1927887bec33bfb9db3fb461");
+    sha(SHA256, h, "sieos", 5);
+    checks++; if (rsa_sign(n, 128, dd, 128, SHA256, h, 0, 0, sig)) { fails++; printf("FAIL rsa_sign\n"); }
+    same("rsa pkcs1 sign (as openssl)", sig, "748e31a3535015ee787a4b65e3e8e88900c9122dc5cf79707beb3f9f3065361f4b28de9c8795be420fe0ed0e5c306c25f341fe2919615bce854014d8ff1acf1d15db0421895ff37358157f895fc70b6b3cda4fb5c01e193a41eaf1f891885dcb6bec9137aa3fa774da5f32ffde1b2c30715ad336ea8ee89690460b6ac52e0f13");
+    for (int i = 0; i < 32; i++) salt[i] = (uint8_t)(i * 7);
+    rsa_sign(n, 128, dd, 128, SHA256, h, 1, salt, sig);
+    checks++; if (rsa_verify_pss(n, 128, e, 3, SHA256, h, sig, 128)) { fails++; printf("FAIL rsa pss sign/verify\n"); }
+    for (int c = P256; c <= P384; c++) {
+        int L = c == P256 ? 32 : 48;
+        uint8_t priv[48], pub[97], k[48], r[48], s2[48];
+        for (int i = 0; i < L; i++) { priv[i] = (uint8_t)(i * 13 + 5); k[i] = (uint8_t)(i * 29 + 1); }
+        ec_public(c, pub, priv);
+        checks++; if (ecdsa_sign(c, priv, k, h, 32, r, s2) || ecdsa_verify(c, pub, 2 * L + 1, h, 32, r, L, s2, L)) { fails++; printf("FAIL ecdsa sign/verify %d\n", c); }
+        h[0] ^= 1;
+        checks++; if (!ecdsa_verify(c, pub, 2 * L + 1, h, 32, r, L, s2, L)) { fails++; printf("FAIL ecdsa: another hash accepted\n"); }
+        h[0] ^= 1;
+    }
+}
+
 int main(int argc, char **argv)
 {
     hashes();
     md_hashes();
+    vpn_crypto();
     wpa();
     aeads();
     dh();

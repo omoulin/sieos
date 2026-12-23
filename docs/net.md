@@ -178,6 +178,9 @@ network costs no CPU.
 
 The protocol is in `include/mk/proto.h` (`NET_*`, `NIC_*`).
 
+A VPN's tunnel is one more interface, beside the one in use: the program
+`vpn` holds it (`NET_TUN`), see [vpn.md](vpn.md).
+
 ## The firewall
 
 netd filters what comes in and goes out itself, on every machine, with the

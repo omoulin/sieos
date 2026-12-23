@@ -74,8 +74,23 @@ struct tls {
     int alpn;                                  /* the protocol the server chose: 1 http/1.1, 2 h2 */
     uint8_t *chain;                            /* TLS_CHAIN: the server's certificates, kept */
     const uint8_t *certs[10]; size_t clens[10]; int ncerts;
+#ifdef TLS_FULL
+    const tls_cfg_t *cfg;                      /* tls_start's: io, our certificate (during the handshake) */
+    long (*io)(void *ctx, int write, void *buf, size_t n, unsigned timeout_ms);
+    void *ctx;
+    uint8_t creq[255]; size_t creql;           /* 1.3's CertificateRequest: its context, sent back */
+#endif
     uint8_t out[REC_MAX + 256 + 5];            /* the record being sent */
 };
+
+/* The records' way: a socket, or (TLS_FULL: user/lib/tlsfull.c) the caller's io. */
+#ifdef TLS_FULL
+#define OWN_IO(t) ((t)->io != 0)
+#define IO(t, w, b, n) ((t)->io ? (t)->io((t)->ctx, w, b, n, (t)->timeout) : (w) ? net_send((t)->sock, b, n) : net_recv((t)->sock, b, n, (t)->timeout))
+#else
+#define OWN_IO(t) 0
+#define IO(t, w, b, n) ((w) ? net_send((t)->sock, b, n) : net_recv((t)->sock, b, n, (t)->timeout))
+#endif
 
 static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 static void put24(uint8_t *p, unsigned v) { p[0] = (uint8_t)(v >> 16); p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)v; }
@@ -188,7 +203,7 @@ static long rec_send(struct tls *t, int type, const uint8_t *data, size_t n)
             rec[0] = (uint8_t)type; rec[1] = 3; rec[2] = type == CT_HS && !t->wr_on && !t->v12 ? 1 : 3; put16(rec + 3, (unsigned)len);
             memcpy(rec + 5, data + off, c);
         }
-        long e = net_send(t->sock, rec, 5 + len);
+        long e = IO(t, 1, rec, 5 + len);
         if (e < 0) return e;
         off += c;
         if (n == 0) break;
@@ -207,7 +222,7 @@ static long hs_send(struct tls *t, const uint8_t *msg, size_t n)
 static long fill(struct tls *t, size_t want)
 {
     while (t->inlen < want) {
-        long r = net_recv(t->sock, t->in + t->inlen, sizeof t->in - t->inlen, t->timeout);
+        long r = IO(t, 0, t->in + t->inlen, sizeof t->in - t->inlen);
         if (r < 0) return r;
         if (r == 0) return -ECONNRESET;
         t->inlen += (size_t)r;
@@ -340,7 +355,7 @@ static void alpn(struct tls *t, const uint8_t *v, size_t n)
 
 static long fail(tls_t *t, long e)
 {
-    if (t) { free(t->hs); free(t->chain); net_close(t->sock); wipe(t, sizeof *t); free(t); }
+    if (t) { free(t->hs); free(t->chain); if (!OWN_IO(t)) net_close(t->sock); wipe(t, sizeof *t); free(t); }
     return e;
 }
 
@@ -409,6 +424,66 @@ static int sig_check(const x509_t *k, unsigned alg, const uint8_t *content, size
     return rsa_verify_pkcs1(k->mod, k->modlen, k->exp, k->explen, ha, dh, sig, sl);
 }
 
+/* Our certificate (when the server asked): its chain, with 1.3's request
+ * context and (empty) extensions per entry; then CertificateVerify, a
+ * signature with its key over a hash of the transcript (1.2) or of the
+ * 1.3 "content". No certificate of ours: an empty list. */
+#ifndef TLS_FULL
+static long my_certs(struct tls *t)
+{
+    static const uint8_t none[8] = { HS_CERT, 0, 0, 4, 0, 0, 0, 0 }, none12[7] = { HS_CERT, 0, 0, 3, 0, 0, 0 };
+    return hs_send(t, t->v12 ? none12 : none, t->v12 ? 7 : 8);
+}
+#define my_verify(t) 0L                         /* (never: my_certs gives 0) */
+#else
+static long my_certs(struct tls *t)
+{
+    const tls_cfg_t *c = t->cfg;
+    const uint8_t *ctx = t->creq;
+    size_t ctxl = t->creql;                     /* (0 in 1.2) */
+    int v13 = !t->v12, n = c && c->sign ? c->ncerts : 0;
+    size_t len = v13 ? 1 + ctxl : 0, at;
+    for (int i = 0; i < n; i++) len += 3 + c->lens[i] + 2 * v13;
+    uint8_t *m = malloc(4 + 3 + len);
+    if (!m) return -ENOMEM;
+    m[0] = HS_CERT; put24(m + 1, (unsigned)(len + 3));
+    at = 4;
+    if (v13) { m[at++] = (uint8_t)ctxl; memcpy(m + at, ctx, ctxl); at += ctxl; }
+    put24(m + at, (unsigned)(len - (v13 ? 1 + ctxl : 0))); at += 3;
+    for (int i = 0; i < n; i++) {
+        put24(m + at, (unsigned)c->lens[i]); memcpy(m + at + 3, c->certs[i], c->lens[i]); at += 3 + c->lens[i];
+        if (v13) { put16(m + at, 0); at += 2; }
+    }
+    long e = hs_send(t, m, at);
+    free(m);
+    return e < 0 ? e : n;
+}
+
+static long my_verify(struct tls *t)
+{
+    const tls_cfg_t *c = t->cfg;
+    int ha = t->v12 ? t->cs->hash : SHA256;
+    unsigned scheme = c->keytype == X509_P384 ? 0x0503 : c->keytype == X509_P256 ? 0x0403
+                    : t->v12 ? (ha == SHA384 ? 0x0501 : 0x0401) : 0x0804;
+    if (t->v12 && c->keytype != X509_RSA) scheme = ha == SHA384 ? 0x0503 : 0x0403;   /* (1.2: the transcript's hash) */
+    uint8_t h[64], content[64 + 34 + 32], m[8 + 600];
+    size_t hl;
+    if (t->v12) { th_now(t, h); hl = sha_len(ha); }
+    else {
+        memset(content, 0x20, 64);
+        memcpy(content + 64, "TLS 1.3, client CertificateVerify", 34);
+        th_now(t, content + 98);
+        ha = scheme == 0x0503 ? SHA384 : SHA256;
+        sha(ha, h, content, sizeof content);
+        hl = sha_len(ha);
+    }
+    long sl = c->sign(c->ctx, scheme, h, hl, m + 8);
+    if (sl <= 0 || sl > 600) return -EIO;
+    m[0] = HS_CV; put24(m + 1, (unsigned)sl + 4); put16(m + 4, scheme); put16(m + 6, (unsigned)sl);
+    return hs_send(t, m, 8 + (size_t)sl);
+}
+#endif
+
 /* TLS 1.2 after the ServerHello (RFC 5246 7.3):
  *   server: Certificate, ServerKeyExchange (its ECDHE key, signed with the
  *           certificate's key over both randoms), [CertificateRequest],
@@ -453,13 +528,13 @@ static long tls12(struct tls *t, const char *host, const uint8_t rnd[64], int em
         else if (stage == 2 && type == HS_SHD && !bl) break;
         else { e = -EPROTO; goto out; }
     }
-    if (creq) {                                 /* we have no certificate to show */
-        static const uint8_t ec[7] = { HS_CERT, 0, 0, 3, 0, 0, 0 };
-        hs_send(t, ec, 7);
-    }
+    long mine = 0;
+    if (creq && (mine = my_certs(t)) < 0) { e = mine; goto out; }   /* (none: an empty list) */
     cke[0] = HS_CKE; put24(cke + 1, (unsigned)publen + 1); cke[4] = (uint8_t)publen;
     if ((e = hs_send(t, cke, 5 + publen)) < 0) goto out;
-    if (ems) { th_now(t, h); prf(ha, master, 48, pms, zl, "extended master secret", h, hl, 0, 0); }
+    if (ems) th_now(t, h);                      /* (RFC 7627: up to ClientKeyExchange, not our CertificateVerify) */
+    if (mine > 0 && (e = my_verify(t)) < 0) goto out;
+    if (ems) { prf(ha, master, 48, pms, zl, "extended master secret", h, hl, 0, 0); }
     else prf(ha, master, 48, pms, zl, "master secret", rnd, 64, 0, 0);
     /* the key block (randoms swapped): client key, server key, client iv, server iv */
     size_t kl = t->keylen, ivl = t->aead_alg == AEAD_CHACHA20_POLY1305 ? 12 : 4;
@@ -489,10 +564,22 @@ out:
 tls_t *tls_connect(long sock, const char *host, int flags, long *err) { return tls_open(sock, host, flags, 0, err); }
 tls_t *tls_open(long sock, const char *host, int flags, uint8_t *pin, long *err)
 {
+    tls_cfg_t c = { .sock = sock, .host = host, .flags = flags, .pin = pin };
+    return tls_start(&c, err);
+}
+
+tls_t *tls_start(const tls_cfg_t *cfg, long *err)
+{
+    long sock = cfg->sock;
+    const char *host = cfg->host ? cfg->host : "";      /* (none: no server_name) */
+    int flags = cfg->flags;
     struct tls *t = malloc(sizeof *t);
-    if (!t) { *err = -ENOMEM; net_close(sock); return 0; }
+    if (!t) { *err = -ENOMEM; if (!OWN_IO(cfg)) net_close(sock); return 0; }
     memset(t, 0, sizeof *t);
-    t->sock = sock; t->flags = flags; t->timeout = 20000; t->pin = pin;
+    t->sock = sock; t->flags = flags; t->timeout = 20000; t->pin = cfg->pin;
+#ifdef TLS_FULL
+    t->io = cfg->io; t->ctx = cfg->ctx; t->cfg = cfg;
+#endif
     sha_init(&t->th, SHA256);
     sha_init(&t->th384, SHA384);
     t->both = 1;
@@ -596,7 +683,14 @@ tls_t *tls_open(long sock, const char *host, int flags, uint8_t *pin, long *err)
             stage = 1;
             continue;
         }
-        if (stage == 1 && type == HS_CREQ) { creq = 1; continue; }
+        if (stage == 1 && type == HS_CREQ) {
+            creq = 1;
+#ifdef TLS_FULL
+            if (bl < 1 || b[0] + 1u > bl) { e = -EPROTO; goto out2; }
+            t->creql = b[0]; memcpy(t->creq, b + 1, t->creql);
+#endif
+            continue;
+        }
         if (stage == 1 && type == HS_CERT) {
             if ((e = certificates(t, host, b, bl, &chain, &leaf))) goto out2;
             th_now(t, h);                       /* for CertificateVerify: up to Certificate */
@@ -637,8 +731,9 @@ tls_t *tls_open(long sock, const char *host, int flags, uint8_t *pin, long *err)
     rec_send(t, CT_CCS, &ccs, 1);
     set_keys(t, 1, cs);
     if (creq) {
-        uint8_t ec[8] = { HS_CERT, 0, 0, 4, 0, 0, 0, 0 };
-        hs_send(t, ec, 8);
+        long mine = my_certs(t);
+        if (mine > 0) mine = my_verify(t);
+        if (mine < 0) { e = mine; goto out; }
     }
     uint8_t fk[32], fin[36];
     th_now(t, h);
@@ -650,6 +745,9 @@ tls_t *tls_open(long sock, const char *host, int flags, uint8_t *pin, long *err)
     set_keys(t, 1, cap);
     wipe(shared, 48); wipe(hsec, 32); wipe(master, 32);
 done:
+#ifdef TLS_FULL
+    t->cfg = 0;
+#endif
     wipe(xpriv, 32); wipe(ppriv, 48);
     free(t->hs); t->hs = 0; t->hslen = t->hscap = 0;
     *err = 0;
@@ -716,7 +814,7 @@ void tls_close(tls_t *t)
     if (!t) return;
     uint8_t alert[2] = { 1, 0 };                /* close_notify */
     rec_send(t, CT_ALERT, alert, 2);
-    net_close(t->sock);
+    if (!OWN_IO(t)) net_close(t->sock);
     free(t->hs);
     free(t->chain);
     wipe(t, sizeof *t);

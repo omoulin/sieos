@@ -220,14 +220,22 @@ int x509_host(const x509_t *c, const char *host)
 int x509_verify_chain(const uint8_t **certs, const size_t *lens, int n, const char *host,
                       int64_t now, const char *roots_path, const char **why)
 {
+    size_t rlen = 0;
+    char *roots = file_get(roots_path, &rlen);
+    if (!roots) { *why = "no trusted roots (/etc/ssl/roots)"; return -1; }
+    int r = x509_verify_roots(certs, lens, n, host, now, (const uint8_t *)roots, rlen, why);
+    free(roots);
+    return r;
+}
+
+int x509_verify_roots(const uint8_t **certs, const size_t *lens, int n, const char *host,
+                      int64_t now, const uint8_t *roots, size_t rlen, const char **why)
+{
     x509_t chain[10], root;
     if (n < 1 || n > 10) { *why = "no certificate"; return -1; }
     for (int i = 0; i < n; i++)
         if (x509_parse(&chain[i], certs[i], lens[i])) { *why = "unreadable certificate"; return -1; }
-    if (x509_host(&chain[0], host)) { *why = "certificate is for another name"; return -1; }
-    size_t rlen = 0;
-    char *roots = file_get(roots_path, &rlen);
-    if (!roots) { *why = "no trusted roots (/etc/ssl/roots)"; return -1; }
+    if (host && x509_host(&chain[0], host)) { *why = "certificate is for another name"; return -1; }
     int ok = -1, used[10] = { 0 };
     x509_t *cur = &chain[0];
     *why = "unknown issuer";
@@ -252,6 +260,5 @@ int x509_verify_chain(const uint8_t **certs, const size_t *lens, int n, const ch
         used[next] = 1;
         cur = &chain[next];
     }
-    free(roots);
     return ok;
 }

@@ -221,6 +221,60 @@ int rsa_verify_pss(const uint8_t *n, size_t nlen, const uint8_t *e, size_t elen,
     return memcmp(h, h2, hl) ? -1 : 0;
 }
 
+#ifdef PUBKEY_SIGN                               /* (lib/pksign.c: only /bin/vpn signs) */
+/* An RSA signature (a TLS client certificate's, user/vpn): the encoding of
+ * the hash (PKCS #1 v1.5, or PSS with the salt given, as long as the hash),
+ * then EM^d mod n by steps that do not depend on d's bits. sig: as many
+ * bytes as n. 0, or -1 if n or d cannot be. */
+int rsa_sign(const uint8_t *n, size_t nlen, const uint8_t *d, size_t dlen, int alg, const uint8_t *hash,
+             int pss, const uint8_t *salt, uint8_t *sig)
+{
+    mont_t c;
+    uint8_t em[BN * 4];
+    size_t hl = sha_len(alg), dl;
+    while (nlen && !*n) { n++; nlen--; }
+    if (mont_init(&c, n, nlen) || dlen > nlen) return -1;
+    size_t k = nlen;
+    int bits = (int)nlen * 8;
+    for (uint8_t t = n[0]; !(t & 0x80); t <<= 1) bits--;
+    memset(em, 0, k);
+    if (!pss) {
+        const uint8_t *di = digest_info(alg, &dl);
+        if (k < dl + hl + 11) return -1;
+        em[1] = 1;
+        memset(em + 2, 0xff, k - dl - hl - 3);
+        memcpy(em + k - dl - hl, di, dl);
+        memcpy(em + k - hl, hash, hl);
+    } else {
+        int embits = bits - 1;
+        size_t emlen = (embits + 7) / 8, dblen = emlen - hl - 1;
+        if (emlen < 2 * hl + 2) return -1;
+        uint8_t *m = em + (k - emlen), *h = m + dblen, z[8] = { 0 };
+        sha_t s;
+        sha_init(&s, alg); sha_update(&s, z, 8); sha_update(&s, hash, hl); sha_update(&s, salt, hl); sha_final(&s, h);
+        m[dblen - hl - 1] = 1;
+        memcpy(m + dblen - hl, salt, hl);
+        mgf1(alg, m, dblen, h, hl);
+        m[0] &= (uint8_t)(0xff >> (8 * emlen - embits));
+        m[emlen - 1] = 0xbc;
+    }
+    uint32_t x[BN], acc[BN], t[BN];
+    bn_from(x, c.n, em, k);
+    to_mont(&c, x, x);
+    memcpy(acc, c.one, c.n * 4);
+    for (size_t i = 0; i < dlen; i++)
+        for (int b = 7; b >= 0; b--) {
+            mont_mul(&c, acc, acc, acc);
+            mont_mul(&c, t, acc, x);
+            bn_pick(acc, t, (uint32_t)((d[i] >> b & 1) - 1), c.n);   /* the product when the bit is 1 */
+        }
+    from_mont(&c, acc, acc);
+    bn_to(sig, k, acc, c.n);
+    wipe(acc, sizeof acc); wipe(t, sizeof t); wipe(em, sizeof em);
+    return 0;
+}
+#endif
+
 /* ---- Elliptic curves y^2 = x^3 - 3x + b over a prime field. */
 typedef struct {
     int len;                                      /* bytes per coordinate */
@@ -474,3 +528,39 @@ int ec_shared(int id, uint8_t *out, const uint8_t *priv, const uint8_t *peer, si
     wipe(k, sizeof k);
     return pt_affine_x(c, out, 0, &r);
 }
+
+#ifdef PUBKEY_SIGN
+/* An ECDSA signature with the private key priv (L bytes) and the random k
+ * (L bytes, the caller's: never twice the same): r = x(kG), s = k^-1 (e +
+ * r priv) mod n, each L bytes. 0, or -1 (r or s zero: try another k). */
+int ecdsa_sign(int id, const uint8_t *priv, const uint8_t *k, const uint8_t *hash, size_t hlen, uint8_t *rb, uint8_t *sb)
+{
+    if (id != P256 && id != P384) return -1;
+    curve_t *c = curve(id);
+    const mont_t *nm = &c->n;
+    int L = c->len, n = nm->n;
+    pt_t g, R;
+    uint8_t kk[48], x[48];
+    uint32_t r[12], e[12], d[12], km[12], ki[12], t[12], u[12];
+    ec_scalar(c, kk, k);
+    memcpy(g.x, c->gx, sizeof g.x); memcpy(g.y, c->gy, sizeof g.y); memcpy(g.z, c->p.one, sizeof g.z);
+    pt_ladder(c, &R, kk, &g);
+    if (pt_affine_x(c, x, 0, &R)) return -1;
+    bn_from(r, n, x, L);
+    if (bn_cmp(r, nm->m, n) >= 0) bn_sub(r, r, nm->m, n);
+    if (bn_zero(r, n)) return -1;
+    bn_from(e, n, hash, hlen < (size_t)L ? hlen : (size_t)L);
+    if (bn_cmp(e, nm->m, n) >= 0) bn_sub(e, e, nm->m, n);
+    bn_from(d, n, priv, L);
+    if (bn_cmp(d, nm->m, n) >= 0) bn_sub(d, d, nm->m, n);
+    bn_from(km, n, kk, L);
+    to_mont(nm, km, km); mont_inv(nm, ki, km);    /* k^-1 */
+    to_mont(nm, t, r); to_mont(nm, u, d); mont_mul(nm, u, t, u);   /* r d */
+    to_mont(nm, t, e); mod_add(nm, u, u, t);      /* e + r d */
+    mont_mul(nm, u, u, ki); from_mont(nm, u, u);
+    int bad = bn_zero(u, n);
+    bn_to(rb, L, r, n); bn_to(sb, L, u, n);
+    wipe(kk, sizeof kk); wipe(d, sizeof d); wipe(km, sizeof km); wipe(ki, sizeof ki); wipe(u, sizeof u);
+    return bad ? -1 : 0;
+}
+#endif

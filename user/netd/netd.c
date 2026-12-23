@@ -24,6 +24,12 @@
  * so a 256 KiB receive window fits, keeps out-of-order segments, and ends
  * connections with FIN or RST like any other system.
  *
+ * A tunnel (a VPN, /bin/vpn: docs/vpn.md) is a third interface, alongside
+ * the one in use: what goes to its networks is given to the program that
+ * holds it (NET_TUN WAIT), which encrypts it and sends it to its server over
+ * the real interface; what it decrypts comes back (WRITE) and is received
+ * as from a network.
+ *
  * Not done (see docs/net.md): IPv6, fragments (DF is set, MSS keeps us
  * below the MTU), selective acknowledgements, keepalives, routing tables
  * beyond "local network or the gateway".
@@ -124,6 +130,36 @@ static const uint8_t *arp_lookup(uint32_t ip)
 
 static void ip_out_frame(uint32_t hop, const uint8_t *pkt, size_t n);
 
+/* ---- The tunnel: its settings (tun.pid: its holder, 0 none) and the
+ * packets going into it, each a 16-bit length then the packet. */
+static net_tun_t tun;
+static uint8_t *tunq;
+static size_t tunq_len;
+#define TUNQ_MAX (192 << 10)
+static int tun_route(uint32_t dst)
+{
+    if (!tun.pid || !tun.ip || dst == 0xffffffff) return 0;
+    for (int i = 0; i < 4; i++) if (tun.excl[i] == dst) return 0;
+    if ((dst & tun.mask) == (tun.ip & tun.mask)) return 1;
+    if (my_ip && (dst & my_mask) == (my_ip & my_mask)) return 0;
+    for (int i = 0; i < tun.nroutes && i < 16; i++) if ((dst & tun.route[i][1]) == tun.route[i][0]) return 1;
+    return 0;
+}
+static struct { long token; int64_t deadline; long sock; } tw;   /* the holder's WAIT */
+static int64_t tun_check;
+static void tun_wake(int timeout);
+static void tun_end(void);
+static uint32_t src_for(uint32_t dst) { return tun_route(dst) ? tun.ip : my_ip; }
+static void tun_out(const uint8_t *pkt, size_t n)
+{
+    if (!tunq && !(tunq = malloc(TUNQ_MAX))) return;
+    if (n > (size_t)tun.mtu || tunq_len + 2 + n > TUNQ_MAX) return;   /* (dropped: TCP sends it again) */
+    tunq[tunq_len] = (uint8_t)n; tunq[tunq_len + 1] = (uint8_t)(n >> 8);
+    memcpy(tunq + tunq_len + 2, pkt, n);
+    tunq_len += 2 + n;
+    tun.tx_packets++; tun.tx_bytes += n;
+}
+
 static void arp_learn(uint32_t ip, const uint8_t *m)
 {
     int slot = 0;
@@ -163,9 +199,11 @@ static void ip_send(uint32_t dst, int proto, const uint8_t *payload, size_t n)
     uint8_t *h = pkt;
     h[0] = 0x45; h[1] = 0; p16(h + 2, 20 + n); p16(h + 4, ++ip_id); p16(h + 6, 0x4000);   /* DF */
     h[8] = ip_ttl; h[9] = (uint8_t)proto; p16(h + 10, 0);
-    p32(h + 12, my_ip); p32(h + 16, dst);
+    int via = tun_route(dst);
+    p32(h + 12, via ? tun.ip : my_ip); p32(h + 16, dst);
     p16(h + 10, csum_fold(csum_add(0, h, 20)));
     memcpy(pkt + 20, payload, n);
+    if (via) { tun_out(pkt, 20 + n); return; }
     uint32_t hop = dst == 0xffffffff ? dst : ((dst & my_mask) == (my_ip & my_mask) ? dst : my_gw);
     if (!hop) return;
     ip_out_frame(hop, pkt, 20 + n);
@@ -185,7 +223,7 @@ static void udp_send(uint32_t dst, uint16_t sport, uint16_t dport, const uint8_t
     if (n > 1472) return;
     p16(seg, sport); p16(seg + 2, dport); p16(seg + 4, 8 + n); p16(seg + 6, 0);
     memcpy(seg + 8, data, n);
-    uint16_t c = l4_csum(my_ip, dst, 17, seg, 8 + n);
+    uint16_t c = l4_csum(src_for(dst), dst, 17, seg, 8 + n);
     p16(seg + 6, c ? c : 0xffff);
     ip_send(dst, 17, seg, 8 + n);
 }
@@ -409,7 +447,8 @@ static void tcp_raw(uint32_t src_ip, uint32_t dst, uint16_t sport, uint16_t dpor
     p16(seg + 14, win > 65535 ? 65535 : win); p16(seg + 16, 0); p16(seg + 18, 0);
     memcpy(seg + 20, opt, olen);
     if (n) memcpy(seg + hl, data, n);
-    p16(seg + 16, l4_csum(src_ip, dst, 6, seg, hl + n));
+    (void)src_ip;
+    p16(seg + 16, l4_csum(src_for(dst), dst, 6, seg, hl + n));
     ip_send(dst, 6, seg, hl + n);
 }
 
@@ -418,7 +457,7 @@ static void tcp_seg(sock_t *s, uint32_t seq, int flags, const uint8_t *data, siz
     uint8_t opt[12] = { 0 };
     size_t ol = 0;
     if (flags & SYN) {                           /* MSS, window scale */
-        opt[0] = 2; opt[1] = 4; p16(opt + 2, MSS_OURS);
+        opt[0] = 2; opt[1] = 4; p16(opt + 2, tun_route(s->rip) ? (uint32_t)tun.mtu - 40 : MSS_OURS);
         opt[4] = 1; opt[5] = 3; opt[6] = 3; opt[7] = RCV_WSCALE;
         ol = 8;
     }
@@ -529,6 +568,7 @@ static void parse_opts(sock_t *s, const uint8_t *o, size_t n)
         if (o[i] == 3 && o[i + 1] == 3) s->snd_wscale = o[i + 2] > 14 ? 14 : o[i + 2];
         i += o[i + 1];
     }
+    if (tun_route(s->rip) && s->mss > (uint32_t)tun.mtu - 40) s->mss = (uint32_t)tun.mtu - 40;
 }
 
 static void tcp_new_conn(sock_t *s)                  /* buffers and starting values */
@@ -542,9 +582,10 @@ static void tcp_new_conn(sock_t *s)                  /* buffers and starting val
     s->cwnd = 10 * 1460; s->ssthresh = 1 << 30;
 }
 
+static uint32_t in_dst;                          /* the packet being received: to which of our addresses */
 static void tcp_input(uint32_t src, const uint8_t *seg, size_t n)
 {
-    if (n < 20 || l4_csum(src, my_ip, 6, seg, n) != 0) return;   /* bad checksum */
+    if (n < 20 || l4_csum(src, in_dst, 6, seg, n) != 0) return;   /* bad checksum */
     uint16_t sport = g16(seg), dport = g16(seg + 2);
     uint32_t seq = g32(seg + 4), ack = g32(seg + 8);
     size_t hl = (seg[12] >> 4) * 4;
@@ -729,7 +770,7 @@ static void udp_input(uint32_t src, const uint8_t *seg, size_t n)
 {
     if (n < 8 || g16(seg + 4) > n || g16(seg + 4) < 8) return;
     n = g16(seg + 4);
-    if (g16(seg + 6) && l4_csum(src, my_ip, 17, seg, n) != 0) return;   /* (0: no checksum) */
+    if (g16(seg + 6) && l4_csum(src, in_dst, 17, seg, n) != 0) return;   /* (0: no checksum) */
     uint16_t sport = g16(seg), dport = g16(seg + 2);
     if (dport == 68 && sport == 67) { dhcp_input(seg + 8, n - 8); return; }
     if (dport == dns_port && sport == 53) { dns_input(seg + 8, n - 8); return; }
@@ -742,7 +783,7 @@ static void udp_input(uint32_t src, const uint8_t *seg, size_t n)
             size_t m = n - 8 < s->rd.max ? n - 8 : s->rd.max;
             answer(s->rd.token, m, src, sport, seg + 8, m);
             s->rd.token = 0;
-        } else if (s->ndq < 64) {
+        } else if (s->ndq < (tun.pid && s->owner == tun.pid ? 512 : 64)) {   /* (the tunnel's: bursts) */
             struct dgram *d = malloc(sizeof *d + n - 8);
             if (!d) return;
             d->next = 0; d->ip = src; d->port = sport; d->len = (uint16_t)(n - 8);
@@ -849,7 +890,7 @@ static void dns_query(int i)
         s += l + (d ? 1 : 0);
     }
     b[n++] = 0; p16(b + n, 1); p16(b + n + 2, 1); n += 4;
-    udp_send(my_dns, dns_port, 53, b, n);
+    udp_send(tun.ip && tun.dns[0] ? tun.dns[0] : my_dns, dns_port, 53, b, n);
     dq[i].at = now() + SEC;
 }
 
@@ -968,6 +1009,7 @@ static void ping_send(int i)
 }
 
 /* ---- Frames received. */
+static void ip_input(const uint8_t *p, size_t n, int via_tun);
 static void frame_input(const uint8_t *f, size_t n)
 {
     stats.rx_packets++; stats.rx_bytes += n;
@@ -981,18 +1023,26 @@ static void frame_input(const uint8_t *f, size_t n)
         if (g16(p + 6) == 1 && my_ip && tip == my_ip) arp_send(2, p + 8, sip);   /* asked for us */
         return;
     }
-    if (type != 0x0800 || n < 20 || (p[0] >> 4) != 4) return;
+    if (type == 0x0800) ip_input(p, n, 0);
+}
+
+/* An IPv4 packet, from the network or (via_tun) out of the tunnel. */
+static void ip_input(const uint8_t *p, size_t n, int via_tun)
+{
+    if (n < 20 || (p[0] >> 4) != 4) return;
     size_t hl = (p[0] & 15) * 4, tl = g16(p + 2);
     if (hl < 20 || tl < hl || tl > n || csum_fold(csum_add(0, p, hl)) != 0) return;
     if (g16(p + 6) & 0x3fff) return;             /* a fragment: not supported */
     uint32_t src = g32(p + 12), dst = g32(p + 16);
-    int forus = dst == my_ip || dst == 0xffffffff || (my_mask && dst == (my_ip | ~my_mask)) || (!my_ip && p[9] == 17);
+    int forus = via_tun ? tun.ip && dst == tun.ip
+              : dst == my_ip || dst == 0xffffffff || (my_mask && dst == (my_ip | ~my_mask)) || (!my_ip && p[9] == 17);
     if (!forus) return;
+    in_dst = dst;
     const uint8_t *l4 = p + hl;
     size_t ln = tl - hl;
     switch (p[9]) {
     case 1:  icmp_input(src, l4, ln); break;
-    case 6:  if (my_ip) tcp_input(src, l4, ln); break;
+    case 6:  if (my_ip || via_tun) tcp_input(src, l4, ln); break;
     case 17: udp_input(src, l4, ln); break;
     }
 }
@@ -1147,6 +1197,12 @@ static int64_t timers(void)
         }
         DUE(s->rtx_at);
     }
+    if (tw.token) { if (t >= tw.deadline) tun_wake(1); else DUE(tw.deadline); }
+    if (tun.pid) {                               /* every 2 s: is the tunnel's holder still there? */
+        mk_ident_t id;
+        if (t >= tun_check) { tun_check = t + 2 * SEC; if (sys_ident(tun.pid, &id)) tun_end(); }
+        if (tun.pid) DUE(tun_check);
+    }
     if (owned) {                                 /* every 2 s: are the owners still alive? */
         if (t - last_owner_check >= 2 * SEC) {
             last_owner_check = t;
@@ -1170,6 +1226,117 @@ static int64_t timers(void)
 
 /* ---- Client requests: the result to reply, unless `deferred` is set. */
 static int deferred;                           /* the request answers (or keeps) the reply itself */
+static int readiness(sock_t *s);
+
+/* ---- The tunnel's requests (NET_TUN). Its holder waits (WAIT) for packets
+ * to send, or for its own socket (the server's answers), or a timeout. */
+static void tun_wake(int timeout)
+{
+    if (!tw.token) return;
+    sock_t *s = tw.sock ? by_handle(tw.sock, tun.pid) : 0;
+    int r = s ? readiness(s) & (NET_IN | NET_ERR) : 0;
+    if (!tunq_len && !r && !timeout) return;
+    size_t n = 0;                                /* whole packets, up to NET_MAX */
+    while (n + 2 <= tunq_len && n + 2 + (tunq[n] | tunq[n + 1] << 8) <= NET_MAX) n += 2 + (tunq[n] | tunq[n + 1] << 8);
+    memcpy(outbuf, tunq, n);
+    memmove(tunq, tunq + n, tunq_len - n);
+    tunq_len -= n;
+    while (s && s->type == NET_UDP && s->dq && n + 8 + s->dq->len <= NET_MAX) {   /* then the socket's datagrams */
+        struct dgram *d = s->dq;
+        s->dq = d->next; if (!s->dq) s->dqt = 0; s->ndq--;
+        outbuf[n] = (uint8_t)(d->len + 6); outbuf[n + 1] = (uint8_t)((d->len + 6) >> 8 | 0x80);
+        p32(outbuf + n + 2, d->ip); p16(outbuf + n + 6, d->port);
+        memcpy(outbuf + n + 8, d->data, d->len);
+        n += 8 + d->len;
+        free(d);
+    }
+    answer(tw.token, (long)n, (uint64_t)(s ? readiness(s) & (NET_IN | NET_ERR) : 0), 0, outbuf, n);
+    tw.token = 0;
+}
+/* What the holder gives (WAIT, WRITE): packets out of the tunnel, received
+ * as from a network; and (length | 0x8000, then the address and port)
+ * datagrams to send from its socket, to its server. */
+static long tun_input(const uint8_t *data, size_t dlen, long sock)
+{
+    sock_t *s = sock ? by_handle(sock, tun.pid) : 0;
+    for (size_t off = 0; off + 2 <= dlen;) {
+        size_t l = (data[off] | data[off + 1] << 8) & 0x7fff;
+        const uint8_t *p = data + off + 2;
+        if (off + 2 + l > dlen) return -EINVAL;
+        if (data[off + 1] & 0x80) {
+            if (!s || s->type != NET_UDP || l < 6 || l - 6 > 1472) return -EINVAL;
+            uint32_t ip = g32(p); uint16_t port = g16(p + 4);
+            if (!my_ip) return -ENETUNREACH;
+            if (!fw_pass(1, NET_UDP, ip, port)) return -EACCES;
+            if (!s->lport) s->lport = ephemeral(NET_UDP);
+            udp_send(ip, s->lport, port, p + 6, l - 6);
+        } else {
+            tun.rx_packets++; tun.rx_bytes += l;
+            ip_input(p, l, 1);
+        }
+        off += 2 + l;
+    }
+    for (int i = 0; i < MAXSOCK; i++) if (socks[i] && socks[i]->need_ack) tcp_seg(socks[i], socks[i]->snd_nxt, 0, 0, 0);
+    return 0;
+}
+static void tun_end(void)
+{
+    if (tun.ip) memset(dcache, 0, sizeof dcache);   /* (names seen through it: forgotten) */
+    if (tw.token) answer(tw.token, -ESHUTDOWN, 0, 0, 0, 0);
+    tw.token = 0;
+    memset(&tun, 0, sizeof tun);
+    tunq_len = 0;
+}
+static long tun_request(long from, msg_t *m, const uint8_t *data, size_t dlen)
+{
+    int holder = tun.pid && m->pid == tun.pid;
+    switch (m->w[1]) {
+    case NET_TUN_SET: {
+        mk_ident_t id;
+        if (m->uid != 0) return -EPERM;
+        if (!holder && !m->w[2]) return -ESHUTDOWN;    /* (it held it: ended meanwhile) */
+        if (tun.pid && !holder && !sys_ident(tun.pid, &id)) return -EBUSY;
+        if (dlen != sizeof tun) return -EINVAL;
+        if (!holder) tun_end();
+        net_tun_t keep = tun;
+        memcpy(&tun, data, sizeof tun);
+        tun.pid = m->pid;
+        tun.rx_bytes = keep.rx_bytes; tun.tx_bytes = keep.tx_bytes;
+        tun.rx_packets = keep.rx_packets; tun.tx_packets = keep.tx_packets;
+        tun.since = keep.ip && keep.ip == tun.ip ? keep.since : tun.ip ? date_now() : 0;
+        if (tun.mtu < 576 || tun.mtu > 1500) tun.mtu = 1400;
+        tun.name[sizeof tun.name - 1] = tun.state[sizeof tun.state - 1] = 0;
+        if (keep.ip != tun.ip) tunq_len = 0;
+        if (keep.ip != tun.ip || keep.dns[0] != tun.dns[0]) memset(dcache, 0, sizeof dcache);   /* another DNS */
+        tun_check = now() + 2 * SEC;
+        return 0;
+    }
+    case NET_TUN_WAIT: {
+        if (!holder) return -ESHUTDOWN;
+        if (tw.token) return -EBUSY;
+        long e = tun_input(data, dlen, (long)m->w[2]);
+        if (e < 0) return e;
+        tw.token = from; tw.sock = (long)m->w[2];
+        tw.deadline = now() + (int64_t)(m->w[3] ? m->w[3] : 1000) * MS;
+        deferred = 1;
+        tun_wake(0);
+        return 0;
+    }
+    case NET_TUN_WRITE:
+        if (!holder) return -ESHUTDOWN;
+        return tun_input(data, dlen, (long)m->w[2]);
+    case NET_TUN_DOWN:
+        if (!holder && (m->uid != 0 || m->w[2])) return -EPERM;
+        tun_end();
+        return 0;
+    case NET_TUN_INFO:
+        memcpy(outbuf, &tun, sizeof tun);
+        answer(from, 0, 0, 0, outbuf, sizeof tun);
+        deferred = 1;
+        return 0;
+    }
+    return -EINVAL;
+}
 
 /* NET_POLL: what a socket is ready for (NET_IN: data, a connection to
  * accept, or the end; NET_OUT: room to send; NET_ERR: failed or reset).
@@ -1201,7 +1368,7 @@ static long request(long from, msg_t *m, const uint8_t *data, size_t dlen)
 {
     sock_t *s = 0;
     uint64_t op = m->w[0], timeout = m->w[3] >> 16;
-    if (op != NET_SOCKET && op != NET_RESOLVE && op != NET_PING && op != NET_INFO && op != NET_SOCKETS && op != NET_FIREWALL && op != NET_TICK && op != NET_FRAMES) {
+    if (op != NET_SOCKET && op != NET_RESOLVE && op != NET_PING && op != NET_INFO && op != NET_SOCKETS && op != NET_FIREWALL && op != NET_TICK && op != NET_FRAMES && op != NET_TUN) {
         s = by_handle((long)m->w[1], m->pid);
         if (!s) return -EBADF;
     }
@@ -1359,6 +1526,8 @@ static long request(long from, msg_t *m, const uint8_t *data, size_t dlen)
         memcpy(outbuf, &fw, sizeof fw);
         answer(from, 0, 0, 0, outbuf, sizeof fw);
         { deferred = 1; return 0; }
+    case NET_TUN:
+        return tun_request(from, m, data, dlen);
     case NET_SOCKETS: {                          /* (netstat) */
         net_sock_t *o = (net_sock_t *)outbuf;
         int n = 0;
@@ -1379,7 +1548,7 @@ static int busy(void)
     for (int i = 0; i < MAXSOCK; i++) if (socks[i]) return 1;
     for (int i = 0; i < NQ; i++) if (dq[i].ntok) return 1;
     for (int i = 0; i < 8; i++) if (pings[i].token) return 1;
-    return 0;
+    return tun.pid != 0;
 }
 
 /* ---- The timer thread: asks how long to sleep, sleeps, asks again. */
@@ -1461,6 +1630,7 @@ int main(int argc, char **argv)
         }
         int64_t next = timers();
         note_watchers();
+        tun_wake(0);
         if (tick_token && next) {
             int64_t d = next - now();
             msg_t t = { .w = { (uint64_t)(d > 0 ? d : 1) } };

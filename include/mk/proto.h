@@ -336,7 +336,42 @@ enum {
     NET_FIREWALL,   /* rbuf <- net_fw_t: the firewall's rules, what it blocked; w[1] = 1 (root):
                        sbuf = net_fw_t, new settings and rules (on, ping, nrules, rule[]),
                        applied at once and kept in /etc/firewall.conf        -> 0 */
+    NET_TUN,        /* the VPN tunnel (/bin/vpn holds it; docs/vpn.md), w[1] = NET_TUN_*:
+                       SET (root): sbuf = net_tun_t, the tunnel's address (0: not yet
+                       routing), routes, DNS, MTU, state; w[2] = 1: to hold it from
+                       now on (-EBUSY: another does), else only its holder may;
+                       not its holder (any more): SET, WAIT, WRITE say -ESHUTDOWN    -> 0
+                       WAIT (its holder): w[2] = a socket of the holder's (0: none),
+                       w[3] = timeout ms; sbuf: as WRITE's, done first; rbuf <- the
+                       packets routed into the tunnel, and datagrams the socket got
+                       (as below), when there are some, or the socket has something
+                       to read, or the time is up -> bytes; reply w[1] = the socket's
+                       NET_IN | NET_ERR
+                       WRITE (its holder): w[2] = its socket; sbuf = packets out of
+                       the tunnel, received as from the network, and datagrams to send
+                       from the socket                                              -> 0
+                       Packets: a 16-bit length (little-endian), then the packet; a
+                       datagram: its length + 6 with 0x8000 set, the address (4 bytes)
+                       and port (2), big-endian, then the data
+                       DOWN (its holder, or root; w[2] = 1: only its holder): the
+                       tunnel ends; the holder's WAIT gets -ESHUTDOWN                -> 0
+                       INFO: rbuf <- net_tun_t (pid 0: no tunnel)                    -> 0 */
 };
+enum { NET_TUN_SET = 1, NET_TUN_WAIT, NET_TUN_WRITE, NET_TUN_DOWN, NET_TUN_INFO };
+/* A tunnel: while it is up (ip set), what is sent to an address in its
+ * network or its routes goes into it from ip, except to the addresses in
+ * excl (the server's: the tunnel's own packets) and to the local network;
+ * DNS questions go to its servers if it has some. */
+typedef struct {
+    char name[32], state[96];                  /* the connection's name; what it does now
+                                                  ("connecting", "connected", "error: ...") */
+    uint32_t ip, mask, dns[2], excl[4];        /* our address in it, its network's mask */
+    uint32_t route[16][2];                     /* address, mask (0, 0: everything) */
+    int32_t nroutes, mtu, pid, kind;           /* kind: NET_TUN_WG or NET_TUN_OVPN */
+    uint64_t rx_bytes, tx_bytes, rx_packets, tx_packets;   /* (netd's: in and out of it) */
+    int64_t since;                             /* up since (seconds since 1970) */
+} net_tun_t;
+enum { NET_TUN_WG = 1, NET_TUN_OVPN };
 enum { NET_IN = 1, NET_OUT = 2, NET_ERR = 4 };
 /* The firewall (netd, docs/net.md): when on, what comes in is blocked unless
  * a rule allows it (new TCP connections, datagrams to a port a program bound
@@ -419,6 +454,7 @@ typedef struct {
 #define ENETUNREACH   101
 #define ECONNRESET    104
 #define ENOTCONN      107
+#define ESHUTDOWN     108
 #define ETIMEDOUT     110
 #define ECONNREFUSED  111
 #define EHOSTUNREACH  113

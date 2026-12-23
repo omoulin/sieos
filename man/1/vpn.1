@@ -1,0 +1,102 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/vpn/vpn.c user/vpn/wg.c user/vpn/ovpn.c
+.TH VPN 1
+.SH NAME
+vpn \- connect to a private network: WireGuard, OpenVPN
+.SH SYNOPSIS
+.B vpn
+.RB [ status ]
+.br
+.B vpn list
+.br
+.B vpn up
+.I name
+.br
+.B vpn down
+.br
+.B vpn run
+.I name
+.br
+.B vpn import
+.I file
+.RI [ name ]
+.br
+.B vpn remove
+.I name
+.br
+.B vpn login
+.I name user
+.RI [ password ]
+.br
+.B vpn genkey
+.SH DESCRIPTION
+Connects the whole computer to a private network through an encrypted
+tunnel, as a client of a WireGuard or an OpenVPN server.
+What the server's networks (or everything, if it says so) are sent goes
+through the tunnel, and names are resolved by its DNS server if it has one;
+the local network stays reachable directly.
+One tunnel at a time.
+Only root connects, disconnects and changes connections (or Settings > VPN
+on the desktop, with root's password).
+.TP
+.B status
+(or nothing) the tunnel: its state, address, routes, traffic.
+.TP
+.B list
+the connections kept in
+.BR /etc/vpn .
+.TP
+.BI up " name"
+connects, in the background, and waits up to 30 s for news.
+A connection that is lost is made again.
+.TP
+.B down
+disconnects.
+.TP
+.BI run " name"
+connects in the foreground and says what it does: to find out why a
+connection fails.
+.TP
+.BI import " file \fR[\fPname\fR]\fP"
+keeps a WireGuard
+.B .conf
+(wg-quick's) or an OpenVPN
+.B .ovpn
+file, under its own name or
+.IR name ;
+the certificates and keys an .ovpn file names are put in it.
+No command or script in it is ever run.
+.TP
+.BI remove " name"
+forgets it, with its password.
+.TP
+.BI login " name user \fR[\fPpassword\fR]\fP"
+keeps the user and password an OpenVPN server asks for; the password is
+asked if not given.
+.TP
+.B genkey
+a new WireGuard key pair: the private key, then the public one (for the
+server's administrator).
+.SH FILES
+.TP
+.B /etc/vpn
+the connections, root's only,
+.BR vpn (5)
+.SH EXAMPLES
+.nf
+vpn import office.conf
+vpn up office
+vpn
+vpn down
+.fi
+.SH SEE ALSO
+.BR vpn (5),
+.BR firewall (1),
+.BR netd (4)
+.SH BUGS
+While a lost connection is being made again, traffic goes out the ordinary
+way.
+IPv4 only.
+OpenVPN: no tap, tls-crypt-v2, static keys, CBC ciphers, compression,
+proxies, nor encrypted private keys.
+Not started at boot.

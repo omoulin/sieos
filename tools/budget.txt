@@ -46,8 +46,9 @@ ktest         elf       36K     46K
 login         elf       19K     21K
 mail          elf      108K    124K
 files         elf       59K     81K
+vpn           elf      130K    150K
 make          elf       43K     46K
-netd          elf       44K     55K
+netd          elf       47K     58K
 pkg           elf       87K    102K
 packages      elf       83K    104K
 play          elf       18K     20K

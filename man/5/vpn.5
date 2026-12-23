@@ -1,0 +1,50 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/vpn/vpn.c user/vpn/wg.c user/vpn/ovpn.c
+.TH VPN 5
+.SH NAME
+vpn \- the VPN connections kept in /etc/vpn
+.SH SYNOPSIS
+.B /etc/vpn/\fIname\fP.conf
+.br
+.B /etc/vpn/\fIname\fP.ovpn
+.br
+.B /etc/vpn/\fIname\fP.auth
+.SH DESCRIPTION
+Written by
+.B vpn import
+and
+.B vpn login
+.RB ( vpn (1)),
+or Settings on the desktop. The folder is mode 0700, the files 0600: they
+hold private keys.
+.TP
+.IB name .conf
+WireGuard, in wg-quick's form:
+.B [Interface]
+with PrivateKey, Address, DNS, MTU;
+.B [Peer]
+with PublicKey, PresharedKey, Endpoint, AllowedIPs, PersistentKeepalive.
+Other keys, and IPv6 addresses, are not looked at.
+.TP
+.IB name .ovpn
+OpenVPN: client, dev tun, proto, port, remote, ca, cert, key, tls-auth,
+tls-crypt, key-direction, auth, auth-user-pass, remote-cert-tls,
+verify-x509-name, route, redirect-gateway; the certificates and keys inline.
+.TP
+.IB name .auth
+the user, then the password, one a line.
+.SH EXAMPLES
+.nf
+[Interface]
+PrivateKey = (vpn genkey's first line)
+Address = 10.9.0.2/24
+DNS = 10.9.0.1
+
+[Peer]
+PublicKey = (the server's)
+Endpoint = vpn.example.org:51820
+AllowedIPs = 10.9.0.0/24
+PersistentKeepalive = 25
+.fi
+.SH SEE ALSO
+.BR vpn (1)
