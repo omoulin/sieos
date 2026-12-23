@@ -205,6 +205,12 @@ void tty_mode(tty_t *t, int mode);                 /* CON_ECHO: 0, 1 or CON_RAW 
 long tty_fg(tty_t *t, const msg_t *m);             /* CON_FG -> 0 or -error */
 void tty_hangup(tty_t *t);                         /* the terminal goes away: SIGHUP to its job */
 
+/* fw.c: the firewall's rules as text (mk/proto.h's net_fw_t, docs/net.md). */
+int  ip_parse(const char *s, uint32_t *ip);                     /* "a.b.c.d" -> 0, else -1 */
+int  fw_rule_parse(const char *s, net_fwrule_t *r);              /* "allow in tcp 22" -> 0, -EINVAL */
+char *fw_rule_str(const net_fwrule_t *r, char *out);             /* the same, at most 64 bytes */
+int  fw_word(const char **s, const char *w);                     /* the next word is w: past it */
+
 /* date.c */
 void date_str(int64_t ns, char *s);    /* ns since 1970 -> "YYYY-MM-DD HH:MM" (17 bytes) */
 

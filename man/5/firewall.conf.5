@@ -1,0 +1,41 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/netd/netd.c user/lib/fw.c
+.TH FIREWALL.CONF 5
+.SH NAME
+firewall.conf \- the firewall's rules
+.SH SYNOPSIS
+.B /etc/firewall.conf
+.SH DESCRIPTION
+The network server,
+.BR netd (4),
+reads its firewall here whenever it starts, and writes the file when root
+changes the firewall
+.RB ( firewall (1),
+or Settings on the desktop).
+Without the file: on, pings answered, TCP port 22 (SSH) allowed in.
+.PP
+One thing a line; a
+.B #
+starts a comment:
+.TP
+.BR "firewall on" | off
+.TP
+.BR "ping on" | off
+pings from others answered or not
+.TP
+.BR allow | block " " in | out " [" tcp | udp | any "] [\fIport\fP[-\fIlast\fP]] [" from | to " \fIaddress\fP[/\fIbits\fP]]"
+a rule; at most 32, tried in order, the first that matches decides.
+In: blocked if none does; out: allowed.
+.PP
+A line netd does not understand is skipped (and said in the log).
+.SH EXAMPLES
+.nf
+firewall on
+ping on
+allow in tcp 22
+allow in udp 5000\-5010 from 192.168.1.0/24
+block out any to 10.0.0.0/8
+.fi
+.SH SEE ALSO
+.BR firewall (1),
+.BR netd (4)

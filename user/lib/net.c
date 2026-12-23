@@ -125,6 +125,14 @@ long net_sockets(net_sock_t *s, int max)
     return call(&m, 1);
 }
 
+long net_firewall(net_fw_t *f, int set)
+{
+    msg_t m = { .w = { NET_FIREWALL, (uint64_t)!!set } };
+    if (set) { m.sbuf = f; m.slen = sizeof *f; } else { m.rbuf = f; m.rlen = sizeof *f; }
+    long r = call(&m, 1);
+    return r >= 0 && !set && m.rlen != sizeof *f ? -EPROTO : r;
+}
+
 long net_info(net_info_t *in)
 {
     msg_t m = { .w = { NET_INFO }, .rbuf = in, .rlen = sizeof *in };
@@ -156,7 +164,7 @@ const char *net_strerror(long e)
     case ENOENT:       return "no such host";
     case EPIPE:        return "the network server restarted";
     case EPROTO:       return "protocol error";
-    case EACCES:       return "not allowed";
+    case EACCES:       return "not allowed (or blocked by the firewall)";
     case EIO:          return "certificate or TLS error";
     default:           return "error";
     }

@@ -200,6 +200,98 @@ static void answer(long token, long r, uint64_t w1, uint64_t w2, const void *dat
 }
 static int64_t deadline_ms(uint64_t ms, int64_t dflt) { return ms ? now() + (int64_t)ms * MS : (dflt ? now() + dflt : 0); }
 
+/* ---- The firewall (docs/net.md, mk/proto.h): /etc/firewall.conf, read at
+ * start, replaced by NET_FIREWALL. Without the file: on, pings answered,
+ * SSH (TCP 22) allowed in. */
+static net_fw_t fw = { .on = 1, .ping = 1, .nrules = 1, .rule = { { 1, 0, NET_TCP, 0, 22, 22, 0 } } };
+static int64_t date_now(void) { return rtc_base ? rtc_base + (now() - rtc_ns) / SEC : 0; }
+static int fw_says(int out, int proto, uint32_t ip, uint16_t port)
+{
+    if (!fw.on) return 1;
+    if (proto == NET_FW_PING && !out) return fw.ping;      /* (pings coming in: their own switch) */
+    for (int i = 0; i < fw.nrules; i++) {
+        const net_fwrule_t *r = &fw.rule[i];
+        uint32_t m = r->bits ? ~0u << (32 - r->bits) : 0;
+        if (r->out == out && (!r->proto || r->proto == proto) && (!r->port || (port >= r->port && port <= r->port_hi)) &&
+            (ip & m) == (r->ip & m)) return r->allow;
+    }
+    return out;
+}
+static int fw_pass(int out, int proto, uint32_t ip, uint16_t port)   /* blocked: counted, noted */
+{
+    if (fw_says(out, proto, ip, port)) return 1;
+    if (out) fw.blocked_out++; else fw.blocked_in++;
+    memmove(fw.hit + 1, fw.hit, (NET_FW_HITS - 1) * sizeof fw.hit[0]);
+    fw.hit[0] = (net_fwhit_t){ ip, port, (uint8_t)proto, (uint8_t)out, date_now() };
+    if (fw.nhits < NET_FW_HITS) fw.nhits++;
+    return 0;
+}
+/* /etc/firewall.conf -> f: "firewall on|off", "ping on|off", then the rules
+ * in order; '#' starts a comment. -> how many lines were not understood. */
+static int fw_conf_parse(const char *text, net_fw_t *f)
+{
+    int bad = 0;
+    f->nrules = 0;
+    for (const char *p = text; p && *p; ) {
+        char line[128]; size_t n = 0;
+        while (*p && *p != '\n') { if (n + 1 < sizeof line) line[n++] = *p; p++; }
+        line[n] = 0;
+        if (*p) p++;
+        const char *s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (!*s || *s == '#' || *s == '\r') continue;
+        int *flag = fw_word(&s, "firewall") ? &f->on : fw_word(&s, "ping") ? &f->ping : 0;
+        if (flag) { if (fw_word(&s, "on")) *flag = 1; else if (fw_word(&s, "off")) *flag = 0; else bad++; }
+        else if (f->nrules < NET_FW_MAX && !fw_rule_parse(s, &f->rule[f->nrules])) f->nrules++;
+        else bad++;
+    }
+    return bad;
+}
+
+static size_t fw_conf_str(const net_fw_t *f, char *out, size_t cap)   /* (cap: 3 KiB is enough) */
+{
+    size_t n = strlcpy(out, "# The firewall (netd(4), firewall(1), Settings > Firewall): the first rule\n"
+                            "# that matches decides; what comes in is blocked, what goes out allowed, else.\n", cap);
+    n += strlcpy(out + n, f->on ? "firewall on\n" : "firewall off\n", cap - n);
+    n += strlcpy(out + n, f->ping ? "ping on\n" : "ping off\n", cap - n);
+    for (int i = 0; i < f->nrules && n + 66 < cap; i++) {
+        fw_rule_str(&f->rule[i], out + n);
+        n += strlen(out + n);
+        out[n++] = '\n'; out[n] = 0;
+    }
+    return n;
+}
+
+static void fw_load(void)
+{
+    static char t[3072];
+    long h = fs_open("/etc/firewall.conf", FS_RDONLY, 0), n = h < 0 ? h : fs_read(h, 0, t, sizeof t - 1);
+    if (h >= 0) fs_close(h);
+    if (n < 0) return;
+    t[n] = 0;
+    net_fw_t f = { .on = 1, .ping = 1 };
+    int bad = fw_conf_parse(t, &f);
+    fw.on = f.on; fw.ping = f.ping; fw.nrules = f.nrules;
+    memcpy(fw.rule, f.rule, sizeof f.rule);
+    if (bad) printf("netd: /etc/firewall.conf: %d lines not understood\n", bad);
+}
+static long fw_set(const net_fw_t *f)
+{
+    static char t[3072];   /* (bss) */
+    if (f->nrules < 0 || f->nrules > NET_FW_MAX) return -EINVAL;
+    for (int i = 0; i < f->nrules; i++) if (f->rule[i].bits > 32) return -EINVAL;
+    fw.on = !!f->on; fw.ping = !!f->ping; fw.nrules = f->nrules;
+    memcpy(fw.rule, f->rule, sizeof fw.rule);
+    size_t n = fw_conf_str(&fw, t, sizeof t);
+    long h = fs_open("/etc/firewall.conf.new", FS_WRONLY | FS_CREAT | FS_TRUNC, 0644);
+    if (h < 0) return h;
+    long r = fs_write(h, 0, t, n);
+    fs_close(h);
+    if (r >= 0) r = fs_rename("/etc/firewall.conf.new", "/etc/firewall.conf");
+    printf("netd: firewall %s, pings %s, %d rules\n", fw.on ? "on" : "off", fw.ping ? "answered" : "not answered", fw.nrules);
+    return r < 0 ? r : 0;
+}
+
 static uint8_t outbuf[NET_MAX];                /* data going back to a client (one reply at a time) */
 
 /* ---- Byte rings: TCP's send and receive buffers. */
@@ -240,7 +332,7 @@ typedef struct sock {
     wait_t acc;
     /* UDP */
     struct dgram { struct dgram *next; uint32_t ip; uint16_t port, len; uint8_t data[]; } *dq, *dqt;
-    int ndq;
+    int ndq, bound;                            /* bound: to a port the program chose (a server's) */
     int watcher, want;                         /* NET_POLL: the process to note when it is ready
                                                   for what it waits for (or failed) */
 } sock_t;
@@ -470,6 +562,8 @@ static void tcp_input(uint32_t src, const uint8_t *seg, size_t n)
         else if (t->rip == src && t->rport == sport && t->state != T_CLOSED) { s = t; break; }
     }
     if (!s) {
+        if ((fl & (SYN | ACK | RST)) == SYN ? !fw_pass(0, NET_TCP, src, dport) : !fw_says(0, NET_TCP, src, dport))
+            return;                              /* (the firewall: not even a reset) */
         if (l && (fl & (SYN | ACK | RST)) == SYN) {         /* a new connection */
             int count = 0;
             for (int i = 0; i < MAXSOCK; i++) if (socks[i] && socks[i]->parent == l) count++;
@@ -642,6 +736,8 @@ static void udp_input(uint32_t src, const uint8_t *seg, size_t n)
     for (int i = 0; i < MAXSOCK; i++) {
         sock_t *s = socks[i];
         if (!s || s->type != NET_UDP || s->lport != dport) continue;
+        if (s->bound && !fw_pass(0, NET_UDP, src, dport)) return;   /* (a server's port; one netd
+                                                                       chose gets replies: passes) */
         if (s->rd.token) {                       /* someone waits: give it straight away */
             size_t m = n - 8 < s->rd.max ? n - 8 : s->rd.max;
             answer(s->rd.token, m, src, sport, seg + 8, m);
@@ -803,24 +899,10 @@ static void dns_input(const uint8_t *p, size_t n)
     dns_done(i, -ENOENT, 0);
 }
 
-static int parse_ip(const char *s, uint32_t *ip)    /* "a.b.c.d" */
-{
-    uint32_t v = 0;
-    for (int k = 0; k < 4; k++) {
-        long x = 0; int d = 0;
-        while (*s >= '0' && *s <= '9') { x = x * 10 + *s++ - '0'; d++; }
-        if (!d || x > 255 || (k < 3 && *s++ != '.')) return -1;
-        v = v << 8 | (uint32_t)x;
-    }
-    if (*s) return -1;
-    *ip = v;
-    return 0;
-}
-
 static void resolve(long token, const char *name, uint64_t ms)
 {
     uint32_t ip;
-    if (!parse_ip(name, &ip)) { answer(token, 0, ip, 0, 0, 0); return; }
+    if (!ip_parse(name, &ip)) { answer(token, 0, ip, 0, 0, 0); return; }
     if (!strcmp(name, "localhost")) { answer(token, 0, 0x7f000001, 0, 0, 0); return; }
     for (int j = 0; j < 32; j++)
         if (dcache[j].expires > now() && !strcmp(dcache[j].name, name)) { answer(token, 0, dcache[j].ip, 0, 0, 0); return; }
@@ -851,7 +933,7 @@ static void icmp_input(uint32_t src, const uint8_t *p, size_t n)
     if (n < 8 || csum_fold(csum_add(0, p, n)) != 0) return;
     if (p[0] == 8) {                             /* echo request: answer it */
         static uint8_t r[1480];
-        if (n > sizeof r) return;
+        if (n > sizeof r || !fw_pass(0, NET_FW_PING, src, 0)) return;
         memcpy(r, p, n);
         r[0] = 0; p16(r + 2, 0);
         p16(r + 2, csum_fold(csum_add(0, r, n)));
@@ -1119,7 +1201,7 @@ static long request(long from, msg_t *m, const uint8_t *data, size_t dlen)
 {
     sock_t *s = 0;
     uint64_t op = m->w[0], timeout = m->w[3] >> 16;
-    if (op != NET_SOCKET && op != NET_RESOLVE && op != NET_PING && op != NET_INFO && op != NET_SOCKETS && op != NET_TICK && op != NET_FRAMES) {
+    if (op != NET_SOCKET && op != NET_RESOLVE && op != NET_PING && op != NET_INFO && op != NET_SOCKETS && op != NET_FIREWALL && op != NET_TICK && op != NET_FRAMES) {
         s = by_handle((long)m->w[1], m->pid);
         if (!s) return -EBADF;
     }
@@ -1142,6 +1224,7 @@ static long request(long from, msg_t *m, const uint8_t *data, size_t dlen)
         if (!nic_up) return -ENETUNREACH;
         s->rip = (uint32_t)m->w[2]; s->rport = (uint16_t)m->w[3];
         if (!s->rport || !s->rip) return -EINVAL;
+        if (!fw_pass(1, NET_TCP, s->rip, s->rport)) return -EACCES;
         s->lport = ephemeral(NET_TCP);
         tcp_new_conn(s);
         if (!s->snd.b || !s->rcv.b) return -ENOMEM;
@@ -1193,10 +1276,12 @@ static long request(long from, msg_t *m, const uint8_t *data, size_t dlen)
         if (m->w[2] && m->w[2] < 1024 && m->uid != 0) return -EACCES;
         if (m->w[2] && port_used(NET_UDP, (uint16_t)m->w[2])) return -EADDRINUSE;
         s->lport = m->w[2] ? (uint16_t)m->w[2] : ephemeral(NET_UDP);
+        s->bound = m->w[2] != 0;
         return 0;
     case NET_SENDTO:
         if (s->type != NET_UDP || dlen > 1472) return -EINVAL;
         if (!my_ip) return -ENETUNREACH;
+        if (!fw_pass(1, NET_UDP, (uint32_t)m->w[2], (uint16_t)m->w[3])) return -EACCES;
         if (!s->lport) s->lport = ephemeral(NET_UDP);
         udp_send((uint32_t)m->w[2], s->lport, (uint16_t)m->w[3], data, dlen);
         return (long)dlen;
@@ -1251,6 +1336,7 @@ static long request(long from, msg_t *m, const uint8_t *data, size_t dlen)
         for (int i = 0; i < 8; i++)
             if (!pings[i].token) {
                 if (!nic_up) return -ENETUNREACH;
+                if (!fw_pass(1, NET_FW_PING, (uint32_t)m->w[1], 0)) return -EACCES;
                 pings[i] = (typeof(pings[0])){ from, (uint32_t)m->w[1], ++ping_seq, (uint8_t)m->w[2], 0, deadline_ms(timeout, 5 * SEC) };
                 if (my_ip) ping_send(i);
                 { deferred = 1; return 0; }
@@ -1259,10 +1345,19 @@ static long request(long from, msg_t *m, const uint8_t *data, size_t dlen)
     case NET_INFO:
         stats.ip = my_ip; stats.mask = my_mask; stats.gw = my_gw; stats.dns = my_dns;
         memcpy(stats.mac, mac, 6); stats.mtu = 1500; stats.up = nic_up;
-        stats.time = rtc_base ? rtc_base + (now() - rtc_ns) / SEC : 0;
+        stats.time = date_now();
         stats.iface = cur; stats.link = cur >= 0 ? ifs[cur].link : -1;
         memcpy(outbuf, &stats, sizeof stats);
         answer(from, 0, 0, 0, outbuf, sizeof stats);
+        { deferred = 1; return 0; }
+    case NET_FIREWALL:
+        if (m->w[1] == 1) {
+            if (m->uid != 0) return -EPERM;
+            if (dlen != sizeof fw) return -EINVAL;
+            return fw_set((const net_fw_t *)data);
+        }
+        memcpy(outbuf, &fw, sizeof fw);
+        answer(from, 0, 0, 0, outbuf, sizeof fw);
         { deferred = 1; return 0; }
     case NET_SOCKETS: {                          /* (netstat) */
         net_sock_t *o = (net_sock_t *)outbuf;
@@ -1304,6 +1399,7 @@ int main(int argc, char **argv)
     (void)argc; (void)argv;
     port = port_create("net");
     sys_random(&dns_port, 2);
+    fw_load();
     dns_port = 32768 + dns_port % 16384;
     /* The driver: its address and the date. If there is no card, netd still
      * answers (ENETUNREACH), so programs never wait forever. */
@@ -1350,7 +1446,7 @@ int main(int argc, char **argv)
             held[nheld].from = from;             /* answered once the address comes (below) */
             held[nheld++].m = m;
         } else {
-            asked += m.w[0] != NET_INFO || !m.w[1];
+            asked += m.w[0] == NET_INFO ? !m.w[1] : m.w[0] != NET_FIREWALL || m.w[1];   /* (looking: not a use) */
             r = request(from, &m, in, m.rlen);
             if (!deferred) reply_val(from, r);
             deferred = 0;

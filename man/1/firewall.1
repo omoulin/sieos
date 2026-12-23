@@ -1,0 +1,74 @@
+.\" Part of SIEOS. (c) Olivier Moulin. SPDX-License-Identifier: GPL-3.0-only
+.\" source: user/fetch/fetch.c user/lib/fw.c user/netd/netd.c
+.TH FIREWALL 1
+.SH NAME
+firewall \- what may come in and go out: the network server's rules
+.SH SYNOPSIS
+.B firewall
+.br
+.B firewall on\fR|\fPoff
+.br
+.B firewall ping on\fR|\fPoff
+.br
+.B firewall allow\fR|\fPblock in\fR|\fPout
+.RB [ tcp | udp | any ]
+.RI [ port [\- last ]]
+.RB [ from | to
+.IR address [/ bits ]]
+.br
+.B firewall delete
+.I n
+.SH DESCRIPTION
+The firewall is the network server's,
+.BR netd (4),
+on every machine, and on by default.
+What comes in is dropped (no answer at all) unless a rule allows it: a new
+TCP connection, a datagram to a UDP port a program bound itself, a ping
+(its own switch).
+What goes out passes unless a rule blocks it: a connection, a datagram, a
+ping; the program is told "not allowed (or blocked by the firewall)".
+Replies to what we started always pass.
+The rules are tried in order; the first that matches decides.
+No port means any port, no address any address.
+.PP
+With no argument,
+.B firewall
+shows whether it is on, the rules, numbered, and what it blocked since
+netd started: the counts and the last 8 (the date, the other side, the
+port).
+The rest, root only (or Settings > Firewall on the desktop, with root's
+password), changes it at once; netd keeps it in
+.BR firewall.conf (5).
+.TP
+.BR on ", " off
+the firewall; off, everything passes.
+.TP
+.BR "ping on" ", " "ping off"
+pings from others answered or not.
+.TP
+.BR allow | block " ..."
+a rule, after the others (at most 32).
+.TP
+.BI delete " n"
+rule
+.I n
+goes.
+.SH EXAMPLES
+.nf
+firewall allow in tcp 8080
+firewall allow in udp 5000\-5010 from 192.168.1.0/24
+firewall block out tcp 25
+firewall block out any to 10.0.0.0/8
+firewall delete 2
+.fi
+.PP
+.B firewall
+is another name of
+.BR fetch (1).
+.SH SEE ALSO
+.BR netstat (1),
+.BR firewall.conf (5),
+.BR netd (4)
+.SH BUGS
+IPv4 only, like the rest of the network. Rules match addresses and ports,
+not programs.

@@ -24,6 +24,7 @@ long net_close(long s);
 long net_ping_ttl(uint32_t ip, int ttl, uint32_t *from, unsigned timeout_ms);
 static inline long net_ping(uint32_t ip, unsigned timeout_ms) { return net_ping_ttl(ip, 0, 0, timeout_ms); }
 long net_info(net_info_t *in);
+long net_firewall(net_fw_t *f, int set);       /* the firewall's state; set (root): new rules */
 long net_sockets(net_sock_t *s, int max);                                /* -> how many */
 const char *net_ntoa(uint32_t ip, char buf[16]);                         /* "a.b.c.d" */
 const char *net_strerror(long e);                                        /* a few words */

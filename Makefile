@@ -39,12 +39,12 @@ UCFLAGS := $(CFLAGS) -Iuser/lib -Isiefs
 KCORE   := main mem task ipc syscall vm random kprintf   # kernel/: portable
 KOBJS   := $(KARCH_OBJS) $(KCORE) fmt string blake2b chacha20
 UCORE   := crt0 lib                     # in every program
-ULIBOBJ := fs date acct tty sig fmt string fdt pci virtio mbox gpio hidrep blake2b argon2 chacha20 sha2 aead aes x25519 ed25519 pubkey btcrypt net http tls x509 ssh sha1 zlib gpt   # the library: a program gets only what it uses
+ULIBOBJ := fs date acct tty sig fmt string fdt pci virtio mbox gpio hidrep blake2b argon2 chacha20 sha2 aead aes x25519 ed25519 pubkey btcrypt net http tls x509 ssh sha1 zlib gpt fw   # the library: a program gets only what it uses
 ULIB    := $(B)/user/libsieos.a
 PROGS   := con usb vblk fs init         # boot modules: loaded by QEMU with the kernel
 BINS    := sh auth login acct svc atlas hello bench fsloop crash siastub ktest vnet netd fetch sia siad racey cc gfxhat gpiod gpio make ssh sshd git mail audiod play   # programs on the disk, in /bin
 LINKS   := acct/passwd acct/su acct/useradd acct/userdel ssh/ssh-keygen play/rec play/vol   # other names of programs (symbolic links)
-NETLINKS := ping host nslookup ifconfig netstat traceroute nc curl wget   # other names of /bin/fetch (docs/net.md)
+NETLINKS := ping host nslookup ifconfig netstat traceroute nc firewall curl wget   # other names of /bin/fetch (docs/net.md)
 LINKS   += $(NETLINKS:%=fetch/%)
 SIEFS_CORE := crc tree space fs vol crypt   # the SieFS library, linked into the file server
 
@@ -182,6 +182,7 @@ $(B)/user/wifi/%.o: user/wifi/%.c user/wifi/wifi.h user/wifi/wpa.h user/lib/mk.h
 
 # The AML interpreter (user/lib/aml.c, x86-64: the touchpad, the ACPI server): small beats fast.
 $(B)/user/lib/aml.o: UCFLAGS += -Os
+$(B)/user/lib/fw.o: UCFLAGS += -Os      # (the firewall's rules as text: read and written now and then)
 
 # Bluetooth (user/btd, docs/bluetooth.md): the server (its stack: hci, l2cap, smp, input; the Pis'
 # UART: uart.c) and the command (user/bt).

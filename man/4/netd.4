@@ -76,15 +76,32 @@ now; if nothing it waits for, the caller is noted
 .RB ( sys_note (2))
 once it is.
 .TP
+.B NET_FIREWALL
+rbuf <\- net_fw_t: the firewall's switches, rules, counts and the last 8
+blocked; w[1] = 1 (root): sbuf = net_fw_t with new switches and rules,
+applied at once and kept in
+.BR firewall.conf (5)
+\-> 0.
+.TP
 .BR NET_FRAMES ", " NET_LINK
 (from a network driver) frames received, each a 16-bit length then the
 frame; the link came up or went down.
 .SH ERRORS
 \-ENETUNREACH, \-ECONNREFUSED, \-ECONNRESET, \-ETIMEDOUT, \-EHOSTUNREACH,
 \-EADDRINUSE, \-ENOTCONN.
+.SH FIREWALL
+On by default. What comes in (a new TCP connection, a datagram to a port a
+program bound itself, a ping) is dropped unless a rule allows it; what goes
+out (a connect, a datagram, a ping) passes unless a rule blocks it
+.RB ( \-EACCES ).
+Replies always pass. Read from
+.B /etc/firewall.conf
+at every start; without it, only TCP port 22 is allowed in.
 .SH SEE ALSO
 .BR fetch (1),
+.BR firewall (1),
 .BR ping (1),
+.BR firewall.conf (5),
 .BR vnet (4),
 .BR wifid (4)
 .SH BUGS

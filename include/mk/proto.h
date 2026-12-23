@@ -333,8 +333,36 @@ enum {
                        now; if none of what it waits for (or NET_ERR), netd notes the
                        caller (SYS_NOTE) once it is: the basis of poll() for libposix's
                        sockets (docs/webkit-plan.md)  */
+    NET_FIREWALL,   /* rbuf <- net_fw_t: the firewall's rules, what it blocked; w[1] = 1 (root):
+                       sbuf = net_fw_t, new settings and rules (on, ping, nrules, rule[]),
+                       applied at once and kept in /etc/firewall.conf        -> 0 */
 };
 enum { NET_IN = 1, NET_OUT = 2, NET_ERR = 4 };
+/* The firewall (netd, docs/net.md): when on, what comes in is blocked unless
+ * a rule allows it (new TCP connections, datagrams to a port a program bound
+ * itself, pings: their own switch), what goes out is allowed unless a rule
+ * blocks it; the first rule that matches decides. Replies always pass. */
+#define NET_FW_MAX  32
+#define NET_FW_HITS 8
+#define NET_FW_PING 3                          /* (a ping, to fw_pass and in net_fwhit_t) */
+typedef struct {
+    uint8_t allow, out, proto, bits;           /* proto: 0 any, NET_TCP, NET_UDP; bits: the
+                                                  address's prefix (0: any address) */
+    uint16_t port, port_hi;                    /* 0: any port; else port .. port_hi */
+    uint32_t ip;                               /* from (in), to (out) */
+} net_fwrule_t;
+typedef struct {
+    uint32_t ip; uint16_t port;                /* the other side, our port (in) or theirs (out) */
+    uint8_t proto, out;                        /* proto: NET_TCP, NET_UDP, NET_FW_PING */
+    int64_t time;                              /* seconds since 1970, 0: not known */
+} net_fwhit_t;
+typedef struct {
+    int32_t on, ping;                          /* ping: pings from others answered */
+    int32_t nrules, nhits;
+    uint64_t blocked_in, blocked_out;          /* since netd started */
+    net_fwrule_t rule[NET_FW_MAX];
+    net_fwhit_t hit[NET_FW_HITS];              /* the last blocked, newest first */
+} net_fw_t;
 
 /* unixd, port "unix" (/bin/unixd, docs/webkit-plan.md): pipes and unix socket
  * pairs for libposix, descriptors passed in messages, and what a program

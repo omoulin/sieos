@@ -21,6 +21,10 @@
  *              Forget (docs/bluetooth.md). Root's password unless root.
  *   Keyboard   its light, when it has one the USB server drives (the
  *              Legion's): off, low, high, and a colour; kept by the server.
+ *   Firewall   on or off, pings answered or not, the rules in order (Remove),
+ *              a new one (allow or block, in or out, TCP/UDP/any, a port or
+ *              a range, an address or a network), what it blocked last; the
+ *              network server keeps them (docs/net.md). Root's password unless root.
  *   Assistant  sia's model: the local one, or an online one with an
  *              OpenAI-compatible API (server URL, model name, API key). A
  *              system setting: root's password is asked unless root is
@@ -37,8 +41,9 @@
 enum { S_BODY, S_SIZE = 10, S_SPEED = 30, S_HAND = 40, S_WHEEL = 50, S_SIA = 60, S_FIELD = 70,
        S_APPLY = 80, S_KEEP = 90, S_BACK, S_LOOK = 100, S_ZOOM = 110, S_NIGHT = 120, S_BRIGHT = 130, S_OUT = 140, S_KBL = 150, S_KBLC = 160, S_LID = 170,
        S_PAGE = 180, S_WSCAN = 200, S_WNET = 210, S_WJOIN = 250, S_WFORGET,
-       S_BPOW = 260, S_BSCAN = 262, S_BPAIR, S_BFORGET, S_BYES, S_BNO, S_BCONN, S_BDEV = 270, S_VOL = 300 };
-enum { F_URL, F_MODEL, F_KEY, F_ROOTPW, F_WPASS, NF };
+       S_BPOW = 260, S_BSCAN = 262, S_BPAIR, S_BFORGET, S_BYES, S_BNO, S_BCONN, S_BDEV = 270, S_VOL = 300,
+       S_FWON = 330, S_FWPING = 332, S_FWACT = 334, S_FWDIR = 336, S_FWPROTO = 338, S_FWADD = 341, S_FWDEL, S_FWRULE = 350 };
+enum { F_URL, F_MODEL, F_KEY, F_ROOTPW, F_WPASS, F_FWPORT, F_FWADDR, NF };
 
 static const int sizes[][2] = { { 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 } };
 #define NSIZE (int)(sizeof sizes / sizeof sizes[0])
@@ -71,6 +76,11 @@ static int bt_have, bt_sel = -1, bt_n, bt_wait;       /* bt_wait: half seconds t
 static volatile int bt_busy, bt_ticking;
 static bt_status_t bst;
 static bt_dev_t bdev[BT_MAXDEV];
+
+/* The Firewall section's: the network server's rules, the one picked, the new one's choices. */
+static net_fw_t fwst;
+static int fw_have, fw_sel = -1, fw_allow = 1, fw_out, fw_proto;   /* fw_proto: 0 TCP, 1 UDP, 2 any */
+static char frule[NET_FW_MAX][64];
 
 void settings_init(long atlas_port) { port = atlas_port; }
 
@@ -140,6 +150,20 @@ static void wifi_refresh(void)
     wifi_have = atlas_wifi(&m) == 0 && m.rlen == sizeof wstat;
 }
 
+/* The firewall's state from the network server (NET_FIREWALL; a look, not a use). */
+static long fw_call(int set)
+{
+    static long np;
+    msg_t m = { .w = { NET_FIREWALL, (uint64_t)set }, .rbuf = set ? 0 : &fwst, .rlen = set ? 0 : sizeof fwst,
+                .sbuf = set ? &fwst : 0, .slen = set ? sizeof fwst : 0 };
+    long e = call_named(&np, "net", &m, 1);
+    if (!set) fw_have = e >= 0 && (long)m.w[0] == 0 && m.rlen == sizeof fwst;
+    if (!set && !fw_have) fwst.nrules = 0;
+    for (int i = 0; i < fwst.nrules; i++) fw_rule_str(&fwst.rule[i], frule[i]);
+    if (fw_sel >= fwst.nrules) fw_sel = -1;
+    return e < 0 ? e : (long)m.w[0];
+}
+
 static int starts(const char *s, const char *with) { while (*with) if (*s++ != *with++) return 0; return 1; }
 
 /* A "key=value" line of a small settings file -> val (empty if none). */
@@ -178,6 +202,8 @@ void settings_open(void)
     wifi_refresh();
     bt_sel = -1;
     bt_refresh();
+    fw_sel = -1;
+    fw_call(0);
     if (vol != -2) vol = port_find("audio") > 0 ? audio_vol(AUDIO_ASK) : -1;   /* (not started just for this) */
     if (vol >= 0) audio_call(AUDIO_OUT, AUDIO_ASK);
     kbl = (int)kbl_call(KBL_GET, 0, 0);
@@ -367,6 +393,46 @@ static void wifi_forget(void)
     strlcpy(msg, r < 0 ? "Could not do that." : "Forgotten.", sizeof msg);
     wifi_refresh();
     say("atlas: settings: wifi forget -> %ld\n", r);
+}
+
+/* ---- The Firewall section's actions: the whole set sent back, changed. */
+static void fw_apply(const char *done)
+{
+    long r = fw_call(1);
+    msg_err = r < 0;
+    strlcpy(msg, r == -EPERM ? "Root's password is needed to change this." : r < 0 ? "Could not change the firewall." : done, sizeof msg);
+    say("atlas: settings: firewall %s, ping %s, %d rules -> %ld\n", fwst.on ? "on" : "off", fwst.ping ? "on" : "off", fwst.nrules, r);
+    fw_call(0);
+}
+static void fw_add(void)
+{
+    char t[160], *p = t;
+    net_fwrule_t r;
+    p += strlcpy(p, fw_allow ? "allow " : "block ", 8);
+    p += strlcpy(p, fw_out ? "out " : "in ", 8);
+    p += strlcpy(p, fw_proto == 0 ? "tcp " : fw_proto == 1 ? "udp " : "any ", 8);
+    p += strlcpy(p, fields[F_FWPORT], 40);
+    if (fields[F_FWADDR][0]) { p += strlcpy(p, " to ", 8); strlcpy(p, fields[F_FWADDR], 40); }
+    msg_err = 1;
+    if (fw_rule_parse(t, &r)) { strlcpy(msg, "The port is a number or a range (6000-6010), the address a.b.c.d or a.b.c.d/24.", sizeof msg); return; }
+    if (fwst.nrules >= NET_FW_MAX) { strlcpy(msg, "No room for more rules.", sizeof msg); return; }
+    if (!check_root()) return;
+    fwst.rule[fwst.nrules++] = r;
+    fw_apply("Rule added.");
+    if (!msg_err) { fields[F_FWPORT][0] = fields[F_FWADDR][0] = 0; field = -1; }
+}
+static void fw_toggle(int *what, int v, const char *done)
+{
+    if (*what == v || !check_root()) return;
+    *what = v;
+    fw_apply(done);
+}
+static void fw_remove(void)
+{
+    if (fw_sel < 0 || fw_sel >= fwst.nrules || !check_root()) return;
+    memmove(fwst.rule + fw_sel, fwst.rule + fw_sel + 1, (size_t)(fwst.nrules - fw_sel - 1) * sizeof fwst.rule[0]);
+    fwst.nrules--; fw_sel = -1;
+    fw_apply("Rule removed.");
 }
 
 /* ---- The Bluetooth section's actions. */
@@ -693,6 +759,69 @@ static void sec_bluetooth(void)
         if (bt_sel >= 0) cy += ROW;
     }
 }
+static void sec_firewall(void)
+{
+    char t[96], *p;
+    heading("Firewall");
+    if (!fw_have) {
+        row_label("Firewall");
+        if (fits(42)) label(cx, cy + 10, "The network server does not answer.", 2, C_TXT);
+        cy += ROW;
+        return;
+    }
+    static const char *onoff[2] = { "Off", "On" }, *pings[2] = { "Not answered", "Answered" };
+    choices("Firewall", onoff, 2, fwst.on, S_FWON);
+    if (fits(30)) label(cx, cy - 6, fwst.on ? "In: blocked unless a rule allows it. Out: allowed unless a rule blocks it."
+                                           : "Off: everything comes in and goes out.", 2, C_DIM);
+    cy += 40;
+    choices("Pings", pings, 2, fwst.ping, S_FWPING);
+    if (fwst.nrules) {
+        static const char *names[NET_FW_MAX];
+        for (int i = 0; i < fwst.nrules; i++) names[i] = frule[i];
+        choices("Rules", names, fwst.nrules, fw_sel, S_FWRULE);
+        if (fw_sel >= 0) {
+            if (fits(42)) { int x = pill(cx, cy, "Remove", 0, H_SET, S_FWDEL);
+                if (atlas_debug) say("atlas: dbg set %d at %d %d\n", S_FWDEL, x - 50, cy + 21); }
+            cy += ROW;
+        }
+    } else {
+        row_label("Rules");
+        if (fits(42)) label(cx, cy + 10, "None.", 2, C_TXT);
+        cy += ROW;
+    }
+    static const char *acts[2] = { "Block", "Allow" }, *dirs[2] = { "In", "Out" }, *protos[3] = { "TCP", "UDP", "Any" };
+    choices("New rule", acts, 2, fw_allow, S_FWACT);
+    choices("", dirs, 2, fw_out, S_FWDIR);
+    choices("", protos, 3, fw_proto, S_FWPROTO);
+    text_field("Port", F_FWPORT, 0, "22, or 6000-6010; empty: any");
+    text_field(fw_out ? "To" : "From", F_FWADDR, 0, "192.168.1.7 or 192.168.1.0/24; empty: any");
+    if (atlas_uid() != 0) text_field("Root's password", F_ROOTPW, 1, "needed to change the firewall");
+    if (fits(42)) {
+        int ax = pill(cx, cy, "Add", 1, H_SET, S_FWADD);
+        if (atlas_debug) say("atlas: dbg set %d at %d %d\n", S_FWADD, cx + 30, cy + 21);
+        if (msg[0]) dl_text(ax + 20, cy + 10, msg, strlen(msg), SF(2), msg_err ? C_ERR : C_ACCT, ax, cy, X1 - 20, cy + 42);
+    }
+    cy += ROW;
+    p = t; p += strlcpy(p, "Blocked: ", 10); p += num(p, (long)fwst.blocked_in); p += strlcpy(p, " in, ", 6);
+    p += num(p, (long)fwst.blocked_out); strlcpy(p, " out", 5);
+    row_label("Blocked");
+    if (fits(42)) label(cx, cy + 10, t + 9, 2, C_TXT);
+    cy += 44;
+    for (int i = 0; i < fwst.nhits && i < 4; i++) {
+        net_fwhit_t *h = &fwst.hit[i];
+        char d[20];
+        p = t;
+        if (h->time) { date_str(h->time * 1000000000LL, d); p += strlcpy(p, d + 11, 6); *p++ = ' '; }
+        p += strlcpy(p, h->out ? "out to " : "in from ", 9);
+        for (int k = 3; k >= 0; k--) { p += num(p, h->ip >> (8 * k) & 255); if (k) *p++ = '.'; }
+        p += strlcpy(p, h->proto == NET_FW_PING ? ", ping" : h->proto == NET_TCP ? ", TCP " : ", UDP ", 8);
+        if (h->proto != NET_FW_PING) p += num(p, h->port);
+        *p = 0;
+        if (fits(30)) label(cx, cy, t, 2, C_DIM);
+        cy += 32;
+    }
+    cy += 10;
+}
 static void sec_assistant(void)
 {
     char t[64];
@@ -715,11 +844,11 @@ static void sec_assistant(void)
     if (fits(30)) label(lx, cy, t, 2, C_DIM);
     cy += 40;
 }
-enum { P_SCREEN, P_LOOK, P_MOUSE, P_SOUND, P_KEYBOARD, P_POWER, P_NETWORK, P_BLUETOOTH, P_ASSISTANT, NPAGE };
+enum { P_SCREEN, P_LOOK, P_MOUSE, P_SOUND, P_KEYBOARD, P_POWER, P_NETWORK, P_FIREWALL, P_BLUETOOTH, P_ASSISTANT, NPAGE };
 static const struct { const char *name; void (*draw)(void); } pages[NPAGE] = {
     { "Screen", sec_screen }, { "Look", sec_look }, { "Mouse", sec_mouse }, { "Sound", sec_sound },
     { "Keyboard", sec_keyboard }, { "Power", sec_power }, { "Network", sec_network },
-    { "Bluetooth", sec_bluetooth }, { "Assistant", sec_assistant },
+    { "Firewall", sec_firewall }, { "Bluetooth", sec_bluetooth }, { "Assistant", sec_assistant },
 };
 static int page_shown(int i)             /* (a keyboard light the USB server drives; a laptop) */
 {
@@ -794,7 +923,7 @@ int settings_click(int kind, int arg)
     else if (arg >= S_ZOOM && arg < S_ZOOM + NZOOM) atlas_zoom(zooms[arg - S_ZOOM]);
     else if (arg >= S_NIGHT && arg < S_NIGHT + 3) atlas_look(arg - S_NIGHT);
     else if (arg >= S_VOL && arg < S_VOL + 21) vol = audio_vol(arg > S_VOL ? 5 * (arg - S_VOL) : AUDIO_MUTE | (vol < 0 ? 80 : vol & 0xFF));
-    else if (arg >= S_PAGE && arg < S_PAGE + NPAGE) { page = arg - S_PAGE; scroll = 0; field = -1; }
+    else if (arg >= S_PAGE && arg < S_PAGE + NPAGE) { page = arg - S_PAGE; scroll = 0; field = -1; if (page == P_FIREWALL) fw_call(0); }
     else if (arg >= S_OUT && arg < S_OUT + nouts) audio_call(AUDIO_OUT, arg - S_OUT);
     else if (arg >= S_KBL && arg < S_KBL + 3) kbl_set(arg - S_KBL, kbl_rgb);
     else if (arg >= S_KBLC && arg < S_KBLC + KBL_NCOL) kbl_set(kbl > 0 ? kbl : KBL_HIGH, kcol[arg - S_KBLC].rgb);
@@ -811,9 +940,25 @@ int settings_click(int kind, int arg)
     else if (arg == S_BFORGET && bt_sel >= 0) bt_do(BT_FORGET, 0, bt_sel, "Forgotten.");
     else if (arg == S_BCONN && bt_sel >= 0) { int on = !(bdev[bt_sel].flags & BTF_CONNECTED); bt_do(BT_CONNECT, on, bt_sel, on ? "Connecting..." : "Disconnected."); }
     else if (arg == S_BYES || arg == S_BNO) bt_do(BT_CONFIRM, arg == S_BYES, -1, arg == S_BYES ? "Confirmed." : "Refused.");
+    else if (arg >= S_FWON && arg < S_FWON + 2) fw_toggle(&fwst.on, arg - S_FWON, arg > S_FWON ? "Firewall on." : "Firewall off.");
+    else if (arg >= S_FWPING && arg < S_FWPING + 2) fw_toggle(&fwst.ping, arg - S_FWPING, arg > S_FWPING ? "Pings answered." : "Pings not answered.");
+    else if (arg >= S_FWACT && arg < S_FWACT + 2) fw_allow = arg - S_FWACT;
+    else if (arg >= S_FWDIR && arg < S_FWDIR + 2) fw_out = arg - S_FWDIR;
+    else if (arg >= S_FWPROTO && arg < S_FWPROTO + 3) fw_proto = arg - S_FWPROTO;
+    else if (arg >= S_FWRULE && arg < S_FWRULE + fwst.nrules) { fw_sel = arg - S_FWRULE == fw_sel ? -1 : arg - S_FWRULE; msg[0] = 0; }
+    else if (arg == S_FWADD) fw_add();
+    else if (arg == S_FWDEL) fw_remove();
     else if (arg == S_APPLY) apply_sia();
     else if (arg == S_BODY) field = -1;
     return 1;
+}
+
+static int field_shown(int f)            /* (on the page shown, when paged) */
+{
+    if (f == F_ROOTPW) return atlas_uid() != 0 && (!paged || page == P_ASSISTANT || page == P_FIREWALL);
+    if (f <= F_KEY) return remote && (!paged || page == P_ASSISTANT);
+    if (f == F_WPASS) return wifi_sel >= 0 && (!paged || page == P_NETWORK);
+    return !paged || page == P_FIREWALL;
 }
 
 /* Keys: typing goes to the field in focus; Tab: the next field; Enter: Apply. */
@@ -825,11 +970,12 @@ int settings_key(int c)
     if (c == '\t') {                                    /* the next field shown (if any other) */
         for (int k = 0; k < NF; k++) {
             field = (field + 1) % NF;
-            if (!((!remote && field < F_ROOTPW) || (field == F_ROOTPW && atlas_uid() == 0))) break;
+            if (field_shown(field)) break;
         }
     }
     else if (c == 27) field = -1;
-    else if (c == '\n') { if (field == F_WPASS) wifi_join(); else apply_sia(); }
+    else if (c == '\n') { if (field == F_WPASS) wifi_join(); else if (field >= F_FWPORT) fw_add();
+                         else if (field == F_ROOTPW && page == P_FIREWALL) field = -1; else apply_sia(); }
     else if (c == '\b') { if (n) f[n - 1] = 0; }
     else if (c >= 32 && c < 127 && n + 1 < sizeof fields[0]) { f[n] = c; f[n + 1] = 0; }
     else return 0;

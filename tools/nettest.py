@@ -2,7 +2,9 @@
 """The network test: boot SIEOS (first-start setup on a fresh disk), log in as
 root, then: the DHCP lease and counters, ping, DNS, HTTP from a server on the
 host (small file and a large download, checked byte for byte on the host
-afterwards), a listening socket reached from the host, HTTPS to real sites
+afterwards), the firewall (a connection from the host blocked, rules added
+and removed, one going out blocked, kept across a netd restart), a
+listening socket reached from the host, HTTPS to real sites
 with valid certificates, and certificates that must be refused.
 
 Usage: nettest.py <cpus> <host tools dir> <disk image> <qemu command line...>
@@ -50,8 +52,8 @@ wport = srv.server_address[1]
 def free_port(kind=socket.SOCK_STREAM):
     s = socket.socket(socket.AF_INET, kind); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close()
     return p
-fport, nport, uport = free_port(), free_port(), free_port(socket.SOCK_DGRAM)
-cmdline = [a.replace("user,id=n0", f"user,id=n0,hostfwd=tcp:127.0.0.1:{fport}-:8080,"
+fport, nport, bport, uport = free_port(), free_port(), free_port(), free_port(socket.SOCK_DGRAM)
+cmdline = [a.replace("user,id=n0", f"user,id=n0,hostfwd=tcp:127.0.0.1:{fport}-:8080,hostfwd=tcp:127.0.0.1:{bport}-:8081,"
                      f"hostfwd=tcp:127.0.0.1:{nport}-:9000,hostfwd=udp:127.0.0.1:{uport}-:9001") for a in cmdline]
 
 # For nc: a TCP and a UDP server on the host that answer in capitals.
@@ -192,6 +194,27 @@ m = re.search(r"(\d+) bytes in (\d+) ms \((\d+) KB/s\)", seen)
 print(f"   download: {m.group(1)} bytes in {m.group(2)} ms = {int(m.group(3)) / 1024:.1f} MB/s")
 check(f"fetch http://10.0.2.2:{wport}/missing", "404")
 
+# the firewall: on, SSH only; a connection from the host is dropped (not even
+# a reset: QEMU sends its SYN again); rules for the ports used below; going out blocked
+check("firewall", "firewall on, pings answered", "  1  allow in tcp 22", "blocked: 0 in, 0 out")
+socket.create_connection(("127.0.0.1", bport), timeout=10).close()
+time.sleep(SLOW * 8)                               # (QEMU sends its SYN again: no answer came)
+seen = check("firewall", "blocked: ", "in from 10.0.2.2 tcp 8081")
+if seen.count("in from 10.0.2.2 tcp 8081") < 2:
+    sys.exit(f"FAIL: firewall: QEMU did not send its SYN again (a reset, not dropped?)\n{seen}")
+check("firewall allow in tcp 8080", "firewall: done")
+check("firewall allow in tcp 9000-9000", "firewall: done")
+check("firewall allow in udp 9001 from 10.0.2.0/24", "firewall: done")
+check("firewall allow sideways", "not a rule")
+check("firewall block out tcp to 10.0.2.2", "firewall: done")
+check(f"fetch http://10.0.2.2:{wport}/small.txt", "blocked by the firewall")
+check("firewall", "  5  block out tcp to 10.0.2.2", "out to 10.0.2.2 tcp")
+check("firewall delete 5", "firewall: done")
+check("firewall ping off", "firewall: done")
+check("cat /etc/firewall.conf", "firewall on", "ping off", "allow in tcp 22", "allow in tcp 9000", "allow in udp 9001 from 10.0.2.0/24")
+check("firewall ping on", "firewall: done")
+print("ok: firewall: a connection from the host dropped and noted; rules added, a blocked one going out, removed; kept in /etc/firewall.conf")
+
 # a listening socket inside SIEOS (seen by netstat), reached from the host
 send("fetch -l 8080 &"); expect("listening on port 8080")
 check("netstat", "proto", "8080", "listen")
@@ -295,6 +318,8 @@ time.sleep(SLOW * 2)
 check("fetch -i", "address 10.0.2.15")
 check(f"fetch http://10.0.2.2:{wport}/small.txt", "hello from the host")
 print("ok: netd restarted: the transfer ended with an error, the network works again")
+check("firewall", "firewall on", "  4  allow in udp 9001 from 10.0.2.0/24")
+print("ok: firewall: the rules read again from /etc/firewall.conf by the new netd")
 seen = check("svc", "vnet", "netd")
 for l in seen.splitlines():
     if l.startswith(("vnet", "netd")): print("   " + " ".join(l.split()))

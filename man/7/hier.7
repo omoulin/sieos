@@ -9,7 +9,7 @@ hier \- the file tree of SIEOS
 the programs; a name typed at the shell runs /bin/NAME. Some are other names
 (symbolic links) of one program: passwd, su, useradd, userdel (acct);
 ssh-keygen (ssh); rec, vol (play); ping, host, nslookup, ifconfig, netstat,
-traceroute, nc, curl, wget (fetch).
+traceroute, nc, firewall, curl, wget (fetch).
 .TP
 .B /boot
 on a USB key, the boot files (loader.efi, kernel.bin, boot.cfg, the boot
@@ -42,6 +42,10 @@ the SSH server's switch and host key,
 the Wi-Fi network,
 .BR wifi.conf (5);
 Bluetooth's bonds (both root only)
+.TP
+.B firewall.conf
+the firewall's rules,
+.BR firewall.conf (5)
 .TP
 .BR display.conf ", " kblight ", " gfxhat.conf
 the screen, the keyboard light, a Pi's GFX HAT

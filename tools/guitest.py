@@ -756,7 +756,7 @@ time.sleep(0.5)
 
 def page(name):
     """Settings' sidebar: show that section (S_PAGE + its number)."""
-    click(*latest("set", str(180 + ["Screen", "Look", "Mouse", "Sound", "Keyboard", "Power", "Network", "Bluetooth", "Assistant"].index(name))))
+    click(*latest("set", str(180 + ["Screen", "Look", "Mouse", "Sound", "Keyboard", "Power", "Network", "Firewall", "Bluetooth", "Assistant"].index(name))))
     time.sleep(0.4)
 
 page("Mouse")
@@ -871,6 +871,25 @@ wait("atlas: settings: sia local")
 send("cat /etc/sia.conf")
 expect("backend=local")
 print("ok: Settings: sia online (URL, model, key; a wrong root password refused), then local again")
+
+page("Firewall")                                   # the firewall: a rule added, then removed (alice: root's password)
+time.sleep(0.4)
+click(*latest("set", "335")); click(*latest("set", "336")); click(*latest("set", "338"))   # Allow, In, TCP
+click(*latest("set", "75")); type_text("8080")
+click(*latest("set", "76")); type_text("10.0.2.0/24")
+click(*latest("set", "73")); type_text("rootpass1")
+click(*latest("set", "341"))
+wait("atlas: settings: firewall on, ping on, 2 rules -> 0")
+send("cat /etc/firewall.conf")
+expect("allow in tcp 8080 from 10.0.2.0/24")
+time.sleep(0.4)
+shot("28-firewall")
+click(*latest("set", "351"))                       # the new rule, then Remove
+time.sleep(0.4)                                    # (shown: the rows below it moved down)
+click(*latest("set", "73")); type_text("rootpass1")
+click(*latest("set", "342"))
+wait("atlas: settings: firewall on, ping on, 1 rules -> 0")
+print("ok: Settings: Firewall: a rule added (allow in TCP 8080 from 10.0.2.0/24, root's password), kept in /etc/firewall.conf, removed")
 
 
 # ---- the lock screen (Super+L): the session behind it, alice's password opens it

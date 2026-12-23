@@ -178,6 +178,70 @@ network costs no CPU.
 
 The protocol is in `include/mk/proto.h` (`NET_*`, `NIC_*`).
 
+## The firewall
+
+netd filters what comes in and goes out itself, on every machine, with the
+command `firewall` and the page **Settings > Firewall** to change it
+(root's password unless root is logged in). It is **on** by default:
+
+- **In**: blocked unless a rule allows it. What is checked: a new TCP
+  connection (a SYN that belongs to no connection), a datagram to a UDP port
+  a program bound itself (`net_udp(PORT)`, a server's), and pings (their own
+  switch, **ping on|off**, on by default). Blocked means dropped: no reset,
+  no answer, so a port scan learns nothing. Without `/etc/firewall.conf`
+  the one rule is `allow in tcp 22` (SSH, which is off until configured:
+  [ssh.md](ssh.md)).
+- **Out**: allowed unless a rule blocks it. What is checked: a TCP connect,
+  a UDP datagram sent, a ping. The program gets `-EACCES` ("not allowed (or
+  blocked by the firewall)").
+- **Replies always pass**: segments of a connection netd knows (either
+  way), datagrams to a port netd picked itself (a client's: nobody can know
+  it before we sent from it), DHCP and DNS (netd's own).
+- **Rules**, at most 32, in order: the first that matches decides.
+
+  ```
+  allow|block in|out [tcp|udp|any] [PORT | FIRST-LAST] [from|to ADDRESS[/BITS]]
+
+  allow in tcp 22
+  allow in udp 5000-5010 from 192.168.1.0/24
+  block out any to 10.0.0.0/8
+  ```
+
+  No port: any port; no address: any; `any` also matches pings (out).
+- **What it blocked**: the counts (in, out) since netd started and the last
+  8, with the date, the other side and the port: `firewall`, and the
+  bottom of the Settings page.
+
+The rules are netd's (`NET_FIREWALL` in `mk/proto.h`: a look gives the
+whole `net_fw_t`; root sends it back changed), kept in `/etc/firewall.conf`
+by netd itself and read again whenever it starts (it is started on demand,
+[netd(4)](../man/4/netd.4)). The text form of a rule is `user/lib/fw.c`,
+shared by netd, the command and Settings. Cost: netd 4 KiB more on x86-64
+(most of it the file library, which netd did not use before).
+
+```
+# firewall
+firewall on, pings answered
+in: blocked unless a rule allows it; out: allowed unless a rule blocks it
+  1  allow in tcp 22
+  2  allow in tcp 8080
+blocked: 3 in, 0 out
+  2026-12-23 16:38  in from 10.0.2.2 tcp 8081
+# firewall allow in udp 9001 from 10.0.2.0/24
+# firewall block out tcp 25
+# firewall delete 3
+# firewall ping off
+# firewall off
+```
+
+`make net-test` checks it: a connection from the host to a port no rule
+allows is dropped (QEMU sends its SYN again, which a reset would have
+stopped) and noted, rules are added (a range, a network), a wrong one
+refused, a connection going out blocked, a rule removed, the file written,
+and the rules read again by a restarted netd; the listening tests that
+follow need their allow rules. `make gui-test` adds and removes a rule in
+Settings as a user (root's password).
+
 ## Wi-Fi: wifid
 
 `wifid` (`user/wifi`, started at boot) is the Wi-Fi server: it serves the
@@ -445,6 +509,7 @@ Sep 25 03:12:01 2026 GMT", sha256 `a41b5d35...00505`, 121 roots, fetched
   | `traceroute HOST` | pings with a growing time to live (1-30): each router on the way answers "time exceeded" |
   | `nc [-u] HOST PORT` | connect (TCP, or UDP): each line typed goes there, what comes back is shown; Ctrl-D ends |
   | `nc -l [-u] PORT` | the same, waiting for one connection (UDP: answers the last sender) |
+  | `firewall [on\|off \| ping on\|off \| RULE \| delete N]` | the firewall: its state, rules and what it blocked; root changes it ([below](#the-firewall)) |
 
   The older `fetch -i`, `fetch -p HOST [N]` and `fetch -r HOST` still work
   (`ifconfig`, `ping`, `host`).
@@ -509,7 +574,7 @@ test CA (RSA-PSS, forced AES-128-GCM, forced P-256 with HelloRetryRequest,
 ECDSA P-384), TLS 1.2-only servers (RSA: ChaCha20; ECDSA P-384:
 AES-256-GCM-SHA384) and certificates that must be refused (expired, another
 name, unknown issuer); the commands (`ifconfig`, `ping -c`, `host`, `nslookup`,
-`traceroute`, `wget`, `curl -o`, `netstat` showing a listening socket, `nc`
+`traceroute`, `wget`, `curl -o`, `netstat` showing a listening socket, the firewall, `nc`
 to a host's TCP and UDP servers and `nc -l` / `nc -l -u` reached from the
 host, both ways); sia against a mock OpenAI-compatible server (tools/netmock.py)
 over HTTP and HTTPS, a wrong key, a conversation; netd restarted during a

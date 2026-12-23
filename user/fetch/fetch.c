@@ -18,6 +18,12 @@
  *   nc [-u] HOST PORT               connect (TCP, or UDP): typed lines go
  *                                   there, what comes back is shown
  *   nc -l [-u] PORT                 the same, waiting for the other side
+ *   firewall                        the firewall: on or off, its rules, what
+ *                                   it blocked (netd keeps them, docs/net.md)
+ *   firewall on|off, ping on|off    (root) the firewall, answering pings
+ *   firewall allow|block in|out [tcp|udp|any] [PORT[-LAST]] [from|to ADDR[/BITS]]
+ *                                   (root) a rule, after the others
+ *   firewall delete N               (root) rule N goes
  *   fetch -i | -p HOST [COUNT] | -r HOST   ifconfig, ping, host (older names)
  *   fetch -l PORT                   answer one HTTP request on PORT (a test)
  *
@@ -32,7 +38,8 @@ static int fail(const char *what, long e) { printf("%s: %s: %s\n", me, what, net
 static int usage(void)
 {
     printf("usage: fetch|curl [-v] [-k] [-o file] URL, wget [-O file] URL, ping host [-c count],\n"
-           "       host|nslookup name, ifconfig, netstat, traceroute host, nc [-u] host port, nc -l [-u] port\n");
+           "       host|nslookup name, ifconfig, netstat, traceroute host, nc [-u] host port, nc -l [-u] port,\n"
+           "       firewall [on|off | ping on|off | allow|block in|out [tcp|udp] [port] [from|to addr[/bits]] | delete n]\n");
     return 2;
 }
 
@@ -115,6 +122,50 @@ static int netstat(void)
         printf("%-6s %-6d %-22s %-13s %d\n", tcp ? "tcp" : "udp", s[i].lport, r,
                tcp && s[i].state < 12 ? st[s[i].state] : "", s[i].owner);
     }
+    return 0;
+}
+
+/* firewall: netd's rules (NET_FIREWALL); a change is the whole set sent back. */
+static int firewall(int argc, char **argv)
+{
+    static net_fw_t f;
+    char t[200], a[16];
+    long e = net_firewall(&f, 0);
+    if (e < 0) return fail("netd", e);
+    if (argc < 2) {
+        printf("firewall %s, pings %s\n", f.on ? "on" : "off", f.ping ? "answered" : "not answered");
+        if (f.on) printf("in: blocked unless a rule allows it; out: allowed unless a rule blocks it\n");
+        for (int i = 0; i < f.nrules; i++) printf("%3d  %s\n", i + 1, fw_rule_str(&f.rule[i], t));
+        if (!f.nrules) printf("(no rules)\n");
+        printf("blocked: %lu in, %lu out\n", (unsigned long)f.blocked_in, (unsigned long)f.blocked_out);
+        for (int i = 0; i < f.nhits; i++) {
+            net_fwhit_t *h = &f.hit[i];
+            if (h->time) date_str(h->time * 1000000000LL, t); else strlcpy(t, "-", 2);
+            printf("  %s  %s %s %s", t, h->out ? "out to" : "in from", net_ntoa(h->ip, a), h->proto == NET_FW_PING ? "ping" : h->proto == NET_TCP ? "tcp" : "udp");
+            if (h->proto != NET_FW_PING) printf(" %d", h->port);
+            printf("\n");
+        }
+        return 0;
+    }
+    const char *c = argv[1];
+    if (!strcmp(c, "on") || !strcmp(c, "off")) f.on = !strcmp(c, "on");
+    else if (!strcmp(c, "ping") && argc == 3 && (!strcmp(argv[2], "on") || !strcmp(argv[2], "off"))) f.ping = !strcmp(argv[2], "on");
+    else if (!strcmp(c, "delete") && argc == 3) {
+        long n = strnum(argv[2]);
+        if (n < 1 || n > f.nrules) { printf("firewall: no rule %s\n", argv[2]); return 1; }
+        memmove(f.rule + n - 1, f.rule + n, (size_t)(f.nrules - n) * sizeof f.rule[0]);
+        f.nrules--;
+    } else if (!strcmp(c, "allow") || !strcmp(c, "block")) {
+        size_t n = 0;
+        for (int i = 1; i < argc; i++) { n += strlcpy(t + n, argv[i], sizeof t - n); if (n + 1 < sizeof t) t[n++] = ' ', t[n] = 0; }
+        if (f.nrules == NET_FW_MAX) { printf("firewall: %d rules already\n", NET_FW_MAX); return 1; }
+        if (fw_rule_parse(t, &f.rule[f.nrules])) { printf("firewall: not a rule: %s\n", t); return 2; }
+        f.nrules++;
+    } else return usage();
+    e = net_firewall(&f, 1);
+    if (e == -EPERM) { printf("firewall: only root may change it (try 'su')\n"); return 1; }
+    if (e < 0) return fail("firewall", e);
+    printf("firewall: done\n");
     return 0;
 }
 
@@ -236,6 +287,7 @@ int main(int argc, char **argv)
     if (!strcmp(me, "ifconfig")) return ifconfig();
     if (!strcmp(me, "netstat")) return netstat();
     if (!strcmp(me, "nc")) return nc(argc, argv);
+    if (!strcmp(me, "firewall")) return firewall(argc, argv);
     if (!a1) return usage();
     if (!strcmp(me, "host") || !strcmp(me, "nslookup")) return host(a1);
     if (!strcmp(me, "traceroute")) return traceroute(a1);

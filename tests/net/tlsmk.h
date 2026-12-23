@@ -15,5 +15,6 @@
 
 typedef struct { int64_t time; } net_info_t;
 typedef struct { int unused; } net_sock_t;
+typedef struct { int unused; } net_fw_t;
 long sys_random(void *buf, size_t n);
 char *file_get(const char *path, size_t *len);
